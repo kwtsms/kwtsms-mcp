@@ -60,7 +60,7 @@ free API testing and credits that do not expire.
 
 ## Get started in 3 steps
 
-1. **Open a free account** at https://www.kwtsms.com/cportal/signup/ (free test account, no papers).
+1. **Open a free account** at https://www.kwtsms.com/cportal/signup/?utm_source=mcp&utm_medium=readme&utm_campaign=integrations (free test account, no papers).
 2. **Copy your API username and API password** from the API Information page of your kwtSMS account. They are not
    your mobile number or your account login.
 3. **Install** for your AI tool (below) and ask: "What is my kwtSMS balance?"
@@ -69,7 +69,7 @@ Your first sends run in test mode: they are not delivered, and nothing reaches a
 
 ## Requirements
 
-- A kwtSMS account (free test account, no papers): https://www.kwtsms.com/cportal/signup/
+- A kwtSMS account (free test account, no papers): https://www.kwtsms.com/cportal/signup/?utm_source=mcp&utm_medium=readme&utm_campaign=integrations
 - Node.js 18 or newer (not needed for the Claude Desktop extension, which runs on the Node.js built into Claude
   Desktop)
 - Any MCP client: Claude Desktop, Claude Code, Cursor, VS Code and others
@@ -195,7 +195,7 @@ or live mode, as you allowed.
 - تنبيهك أنت: "أرسل لي رسالة عندما ينتهي العمل" أو ملخص المبيعات كل صباح.
 - إدارة حسابك بالسؤال: الرصيد، اسم المرسل، الدول المتاحة، حالة الرسالة.
 
-البداية: افتح حساباً مجانياً على https://www.kwtsms.com/cportal/signup/ ثم انسخ اسم المستخدم وكلمة المرور من صفحة
+البداية: افتح حساباً مجانياً على https://www.kwtsms.com/cportal/signup/?utm_source=mcp&utm_medium=readme&utm_campaign=integrations ثم انسخ اسم المستخدم وكلمة المرور من صفحة
 تفاصيل البوابة في حسابك. الأرقام تُصحح تلقائياً (الأرقام العربية، 00، +، المسافات) وتُحذف المكررة. الوضع الافتراضي
 معاينة فقط دون إرسال. الإرسال التجريبي لا يصل إلى الهاتف، وتبقى نقاطه محجوزة حتى تحذفه من طابور الارسال. الإرسال
 الفعلي لا يعمل إلا إذا فعّله صاحب الحساب بالإعداد `KWTSMS_MCP_ALLOW_LIVE=1`.
