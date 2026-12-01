@@ -181,6 +181,8 @@ describe('MCP protocol', () => {
     assert.equal(ann('preview_sms').openWorldHint, false);
     for (const n of ['get_balance', 'list_sender_ids', 'check_coverage', 'validate_numbers', 'get_message_status']) assert.equal(ann(n).readOnlyHint, true);
     for (const t of tools) assert.ok(t.title, `${t.name} has a title`);
+    // 2026-12-01 07:51 +03: annotations.title equals the tool title (#1959)
+    for (const t of tools) assert.equal(t.annotations.title, t.title, `${t.name} annotations.title`);
     const r = await c.callTool({ name: 'preview_sms', arguments: { mobiles: [NUM], message: 'Hi' } });
     assert.equal(JSON.parse(r.content[0].text).sent, false);
     await c.close();

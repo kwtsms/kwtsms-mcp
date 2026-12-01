@@ -46,7 +46,8 @@ export function buildServer({ client, liveClient, config, now }) {
   for (const [name, tool] of Object.entries(tools)) {
     server.registerTool(
       name,
-      { title: tool.title, description: tool.description, inputSchema: toZod(tool.input), annotations: tool.annotations },
+      // 2026-12-01 07:51 +03: title also in annotations.title (Claude connector form flagged 'Missing title annotation'), #1959
+      { title: tool.title, description: tool.description, inputSchema: toZod(tool.input), annotations: { title: tool.title, ...tool.annotations } },
       async (args) => {
         try {
           return await tool.handler(args || {});

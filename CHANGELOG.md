@@ -5,6 +5,7 @@
 ### Added
 - When Test mode is on in your kwtSMS account, a real send now says it was queued as a test and not delivered.
 - The server now shows the kwtSMS logo and name in MCP clients that display server icons (Claude Desktop extension icon included).
+- Each tool now carries its title in its annotations too, so client forms that read the title from there show it.
 
 ## [0.2.2] - 2026-11-16
 
