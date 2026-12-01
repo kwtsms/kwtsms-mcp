@@ -150,6 +150,21 @@ describe('config', () => {
   });
 });
 
+// 2026-12-01 07:52 +03: ERR030 status hint for test-mode messages (#1960)
+describe('get_message_status', () => {
+  it('ERR030 says test messages stay in the queue', async () => {
+    const client = { ...fakeClient(), async status() { return { result: 'ERROR', code: 'ERR030', description: 'Message stuck in queue with error' }; } };
+    const r = await createTools({ client, config: cfg() }).get_message_status.handler({ msg_id: 'abc123def456' });
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /^ERR030: Message stuck in queue with error\. If this message was sent in test mode, this is expected/);
+  });
+  it('other errors have no hint', async () => {
+    const client = { ...fakeClient(), async status() { return { result: 'ERROR', code: 'ERR029', description: 'Message does not exist.' }; } };
+    const r = await createTools({ client, config: cfg() }).get_message_status.handler({ msg_id: 'abc123def456' });
+    assert.equal(r.content[0].text, 'ERR029: Message does not exist.');
+  });
+});
+
 describe('segments', () => {
   it('GSM-7: 160 is one part, 161 is two', () => {
     assert.equal(segments('a'.repeat(160)).parts, 1);

@@ -325,7 +325,13 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
       async handler({ msg_id: id }) {
         if (!/^[A-Za-z0-9_-]{6,64}$/.test(String(id || ''))) return fail('msg_id looks wrong.');
         const r = await client.status(String(id));
-        return r?.result === 'OK' ? text(r) : fail(`${r?.code}: ${r?.description}`);
+        if (r?.result === 'OK') return text(r);
+        // 2026-12-01 07:52 +03: ERR030 on a test send is expected (test messages stay in the queue); say so, #1960
+        const hint = r?.code === 'ERR030'
+          ? ' If this message was sent in test mode, this is expected: test messages stay in the queue and are never delivered. Delete it from the queue in your kwtSMS account to get the credits back.'
+          : '';
+        const desc = String(r?.description ?? '');
+        return fail(`${r?.code}: ${desc}${hint && !/[.!?]$/.test(desc) ? '.' : ''}${hint}`);
       },
     },
   };
