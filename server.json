@@ -43,6 +43,45 @@
           "isRequired": false,
           "format": "string",
           "isSecret": false
+        },
+        {
+          "name": "KWTSMS_MCP_MAX_NUMBERS",
+          "description": "Most numbers in one send (default 10)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false,
+          "default": "10"
+        },
+        {
+          "name": "KWTSMS_MCP_MAX_PER_HOUR",
+          "description": "Most numbers sent per hour (default 50)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false,
+          "default": "50"
+        },
+        {
+          "name": "KWTSMS_MCP_MAX_CREDITS_PER_DAY",
+          "description": "Most credits used per day (default 100)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false,
+          "default": "100"
+        },
+        {
+          "name": "KWTSMS_MCP_ALLOWED_PREFIXES",
+          "description": "Country codes this server may send to, comma separated (default 965)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false,
+          "default": "965"
+        },
+        {
+          "name": "KWTSMS_LOG_FILE",
+          "description": "Path of a log file for API calls, password masked (default: no log)",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
         }
       ]
     }
