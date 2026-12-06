@@ -194,6 +194,9 @@ describe('MCP protocol', () => {
     assert.equal(ann('send_test_sms').readOnlyHint, false);
     assert.equal(ann('preview_sms').readOnlyHint, true);
     assert.equal(ann('preview_sms').openWorldHint, false);
+    // 2026-12-06 12:41 +03: account reads are a closed domain (#2166 c28108)
+    for (const n of ['get_balance', 'list_sender_ids', 'check_coverage', 'validate_numbers', 'get_message_status']) { assert.equal(ann(n).openWorldHint, false); assert.equal(ann(n).destructiveHint, false); }
+    assert.equal(ann('send_sms').openWorldHint, true);
     for (const n of ['get_balance', 'list_sender_ids', 'check_coverage', 'validate_numbers', 'get_message_status']) assert.equal(ann(n).readOnlyHint, true);
     for (const t of tools) assert.ok(t.title, `${t.name} has a title`);
     // 2026-12-01 07:51 +03: annotations.title equals the tool title (#1959)

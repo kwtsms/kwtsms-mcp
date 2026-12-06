@@ -13,6 +13,7 @@
 
 ### Changed
 - The MCP Registry entry now also lists the hosted server (https://mcp.kwtsms.com/mcp), so clients can connect without installing anything.
+- The five account read tools (balance, sender IDs, coverage, validate, message status) now mark themselves as read-only, not destructive and limited to your own account, so AI clients treat them as safe reads.
 
 ## [0.2.1] - 2026-11-09
 

@@ -269,7 +269,8 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     get_balance: {
       title: 'Get balance',
       description: 'Returns the credit balance of the kwtSMS account.',
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      // 2026-12-06 12:41 +03: bounded private account read: openWorldHint false, destructiveHint false (OpenAI app guidelines: 'A tool confined to a bounded private account ... may use false'; MCP: closed domain). #2166 c28108
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       input: {},
       async handler() {
         const [ok, balance, error] = await client.verify();
@@ -280,7 +281,8 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     list_sender_ids: {
       title: 'List sender IDs',
       description: 'Lists the Sender IDs registered on the kwtSMS account and shows which one this server sends with.',
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      // 2026-12-06 12:41 +03: bounded private account read: openWorldHint false, destructiveHint false (OpenAI app guidelines: 'A tool confined to a bounded private account ... may use false'; MCP: closed domain). #2166 c28108
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       input: {},
       async handler() {
         const r = await client.senderids();
@@ -291,7 +293,8 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     check_coverage: {
       title: 'Check coverage',
       description: 'Lists the country codes the kwtSMS account can send to, and the ones the account owner allows for this server.',
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      // 2026-12-06 12:41 +03: bounded private account read: openWorldHint false, destructiveHint false (OpenAI app guidelines: 'A tool confined to a bounded private account ... may use false'; MCP: closed domain). #2166 c28108
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       input: {},
       async handler() {
         const r = await client.coverage();
@@ -304,7 +307,8 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     validate_numbers: {
       title: 'Validate numbers',
       description: 'Checks phone numbers with the kwtSMS API and returns them as valid, invalid or not covered. Sends nothing.',
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      // 2026-12-06 12:41 +03: bounded private account read: openWorldHint false, destructiveHint false (OpenAI app guidelines: 'A tool confined to a bounded private account ... may use false'; MCP: closed domain). #2166 c28108
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       input: { mobiles: { type: 'array', items: 'string', required: true, description: 'Phone numbers' } },
       async handler({ mobiles }) {
         if (!Array.isArray(mobiles) || mobiles.length === 0) return fail('Give at least one phone number.');
@@ -320,7 +324,8 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     get_message_status: {
       title: 'Get message status',
       description: 'Returns the status of a sent message by its msg_id. Kuwait numbers have a send status, not a delivery report.',
-      annotations: { readOnlyHint: true, openWorldHint: true },
+      // 2026-12-06 12:41 +03: bounded private account read: openWorldHint false, destructiveHint false (OpenAI app guidelines: 'A tool confined to a bounded private account ... may use false'; MCP: closed domain). #2166 c28108
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       input: { msg_id: { type: 'string', required: true, description: 'msg_id returned by send_sms or send_test_sms' } },
       async handler({ msg_id: id }) {
         if (!/^[A-Za-z0-9_-]{6,64}$/.test(String(id || ''))) return fail('msg_id looks wrong.');
