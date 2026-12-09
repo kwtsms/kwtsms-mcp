@@ -11,6 +11,9 @@
 - Tool titles and hints also in the tool annotations.
 - The MCP Registry entry lists the optional limit settings.
 
+### Changed
+- Credit values use the exact decimal values when the API sends them.
+
 ## [0.2.2] - 2026-11-16
 
 ### Changed
