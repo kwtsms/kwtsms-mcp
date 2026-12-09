@@ -1,0 +1,32 @@
+# FILE:    .github/workflows/live-test.yml
+# CREATED: 2026-12-09 14:08 +03
+# TASK:    #2172 (release check, manager c31035)
+# WHAT:    Manual release check: get_balance + send_test_sms (test=1) with the kwtSMS TEST account, live API.
+# WHY:     Proves the server's own tools parse the real answer before a tag.
+# GUARDS:  manual only (workflow_dispatch); environment 'live-test' with a required reviewer; test account login
+#          only, test client only; login and number masked in the log; every action pinned by commit SHA.
+name: Live test (manual)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  live-test:
+    runs-on: ubuntu-latest
+    environment: live-test
+    env:
+      KWTSMS_USERNAME: ${{ secrets.KWTSMS_USERNAME }}
+      KWTSMS_PASSWORD: ${{ secrets.KWTSMS_PASSWORD }}
+      KWTSMS_TEST_NUMBER: ${{ secrets.KWTSMS_TEST_NUMBER }}
+    steps:
+      - name: Mask the login and the number
+        run: |
+          echo "::add-mask::$KWTSMS_USERNAME"
+          echo "::add-mask::$KWTSMS_PASSWORD"
+          echo "::add-mask::$KWTSMS_TEST_NUMBER"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: node scripts/live-test.mjs
