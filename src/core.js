@@ -185,6 +185,8 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     if (blocked) return fail(blocked);
     const api = kind === 'live' ? liveClient : client;
     const r = await api.send(p.valid, p.cleaned, config.senderId);
+    // 2026-12-09 15:37 +03: prefer *-exact credit fields; plain key gets the exact value (#2172)
+    if (r) for (const k of ['points-charged', 'balance-after']) if (typeof r[`${k}-exact`] === 'number') r[k] = r[`${k}-exact`];
     const ok = r && (r.result === 'OK' || r.result === 'PARTIAL');
     if (ok) sentLog.push({ at: now(), numbers: p.valid.length, credits: Number(r['points-charged'] ?? p.credits) });
     const accountTest = ok && kind === 'live' && r.test === true; // 2026-11-23 18:40 +03: #1601, account Test mode forced test=1

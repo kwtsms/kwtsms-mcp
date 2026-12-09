@@ -2,12 +2,17 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-09
+
 ### Added
-- When Test mode is on in your kwtSMS account, a real send now says it was queued as a test and not delivered.
-- The server now shows the kwtSMS logo and name in MCP clients that display server icons (Claude Desktop extension icon included).
-- Get message status on a test-mode message (ERR030) now explains that test messages stay in the queue and how to get the credits back.
-- Each tool now carries its title in its annotations too, so client forms that read the title from there show it.
-- The MCP Registry entry now lists the optional limit settings (numbers per send, per hour, credits per day, allowed country codes, log file) that the README already documents.
+- A real send says when your account's Test mode turned it into a test.
+- kwtSMS logo and name in MCP clients that show server icons.
+- Message status explains test-mode messages (ERR030).
+- Tool titles and hints also in the tool annotations.
+- The MCP Registry entry lists the optional limit settings.
+
+### Changed
+- Credit values use the exact decimal values when the API sends them.
 
 ## [0.2.2] - 2026-11-16
 

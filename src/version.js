@@ -13,4 +13,5 @@
 // 2026-11-09 15:36 +03: 0.2.0, separate preview, test and live send tools (Anthropic directory rules)
 // 2026-11-09 16:22 +03: 0.2.1, reads Claude plugin option names
 // 2026-11-16 02:02 +03: 0.2.2, registry lists the hosted server (int-mcp-everywhere)
-export const VERSION = '0.2.2';
+// 2026-12-09 07:27 +03: 0.3.0 release (#2172 wave 1)
+export const VERSION = '0.3.0';

@@ -260,3 +260,24 @@ describe('plugin option names', () => {
     assert.equal(configFromEnv({ KWTSMS_USERNAME: 'a', CLAUDE_PLUGIN_OPTION_USERNAME: 'b' }).username, 'a');
   });
 });
+
+// 2026-12-09 15:37 +03: send reads the *-exact credit fields; fixture values from the live API (#2172)
+describe('exact credits', () => {
+  it('uses points-charged-exact and balance-after-exact when present', async () => {
+    const client = fakeClient();
+    client.send = async () => ({ result: 'OK', 'msg-id': 'e0ee7c696a883ee63e5e77f95c08339c', numbers: 1, 'points-charged': 3, 'points-charged-exact': 2.5, 'balance-after': 44, 'balance-after-exact': 44.5 });
+    const t = createTools({ client, config: cfg() });
+    const b = body(await t.send_test_sms.handler({ mobiles: [NUM], message: 'Hi' }));
+    assert.equal(b.credits_charged, 2.5);
+    assert.equal(b.balance_after, 44.5);
+  });
+
+  it('keeps the plain values when there are no *-exact keys', async () => {
+    const client = fakeClient();
+    client.send = async () => ({ result: 'OK', 'msg-id': 'abc', numbers: 1, 'points-charged': 3, 'balance-after': 44 });
+    const t = createTools({ client, config: cfg() });
+    const b = body(await t.send_test_sms.handler({ mobiles: [NUM], message: 'Hi' }));
+    assert.equal(b.credits_charged, 3);
+    assert.equal(b.balance_after, 44);
+  });
+});
