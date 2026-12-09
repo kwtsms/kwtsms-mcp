@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-12-10
+## [0.3.0] - 2026-12-09
 
 ### Added
 - A real send says when your account's Test mode turned it into a test.
