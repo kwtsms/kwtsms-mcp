@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.4.0] - 2026-12-13
+## [0.4.0] - 2026-12-14
 
 ### Changed
 - Preview, test send, send and validate take one phone number per call (`mobile`, a string). The `mobiles` list and
