@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+- Bug fixes.
+
+### Changed
+- The client_ref description asks the model to reuse the same id when it retries a send.
+
 ## [0.3.0] - 2026-12-09
 
 ### Added

@@ -160,6 +160,13 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
   // Test mode setting forced test=1; then a live send was NOT delivered and the user must be told why.
   const NOTE_ACCOUNT_TEST = 'Test mode is on in your kwtSMS account: this SMS was queued as a test and not delivered. ' +
     'Its credits are held until you delete it from the Sending Queue. Turn Test mode off in your kwtSMS account to deliver.';
+  // A timeout or network error says nothing about whether kwtSMS got the request: never invite a blind resend.
+  const NOTE_UNKNOWN = 'The outcome is unknown: the request may have reached kwtSMS and the SMS may be sent. ' +
+    'Do not resend with a new client_ref before checking the Sending Queue or reports in your kwtSMS account; ' +
+    'a retry with the same client_ref is safe and sends nothing.';
+  const NOTE_REF_UNKNOWN = 'The first send with this client_ref ended with an unknown outcome (timeout or network error); not sent again. ' +
+    'Check the Sending Queue or reports in your kwtSMS account.';
+  const PENDING = Symbol('pending');
 
   function summaryOf(p, kind) {
     return {
@@ -176,7 +183,11 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
   }
 
   async function doSend(kind, { mobiles, message, client_ref: ref }, extraNote) {
-    if (ref && refs.has(ref)) return text({ ...refs.get(ref), note: 'Already sent with this client_ref; not sent again.' });
+    if (ref && refs.has(ref)) {
+      const earlier = refs.get(ref);
+      if (earlier === PENDING) return fail('A send with this client_ref is still running. Wait for its result; nothing was sent again.');
+      return text({ ...earlier, note: earlier.outcome_unknown ? NOTE_REF_UNKNOWN : 'Already sent with this client_ref; not sent again.' });
+    }
     const p = prepare(mobiles, message);
     if (p.error) return fail(p.error);
     const summary = summaryOf(p, kind);
@@ -184,13 +195,23 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     const blocked = capsBlock(p.valid.length, p.credits);
     if (blocked) return fail(blocked);
     const api = kind === 'live' ? liveClient : client;
-    const r = await api.send(p.valid, p.cleaned, config.senderId);
+    // Hold the ref before the request: a retry or a parallel call with the same ref must not send twice.
+    if (ref) refs.set(ref, PENDING);
+    let r;
+    try {
+      r = await api.send(p.valid, p.cleaned, config.senderId);
+    } catch (e) {
+      r = { result: 'ERROR', code: 'NETWORK', description: String(e?.message || e) };
+    }
     // 2026-12-09 15:37 +03: prefer *-exact credit fields; plain key gets the exact value (#2172)
     if (r) for (const k of ['points-charged', 'balance-after']) if (typeof r[`${k}-exact`] === 'number') r[k] = r[`${k}-exact`];
     const ok = r && (r.result === 'OK' || r.result === 'PARTIAL');
     if (ok) sentLog.push({ at: now(), numbers: p.valid.length, credits: Number(r['points-charged'] ?? p.credits) });
     const accountTest = ok && kind === 'live' && r.test === true; // 2026-11-23 18:40 +03: #1601, account Test mode forced test=1
-    const note = [kind === 'test' ? NOTE_TEST : '', accountTest ? NOTE_ACCOUNT_TEST : '', extraNote || ''].filter(Boolean).join(' ') || undefined;
+    // kwtSMS answered with an ERRxxx code: nothing was sent. Any other failure (timeout, network) may have sent it.
+    const unknown = !ok && !/^ERR\d+$/.test(String(r?.code || ''));
+    const note = [kind === 'test' ? NOTE_TEST : '', accountTest ? NOTE_ACCOUNT_TEST : '', unknown ? NOTE_UNKNOWN : '', extraNote || '']
+      .filter(Boolean).join(' ') || undefined;
     const out = {
       ...summary,
       sent: ok,
@@ -199,10 +220,14 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
       credits_charged: r?.['points-charged'],
       balance_after: r?.['balance-after'],
       account_test_mode: accountTest || undefined, // 2026-11-23 18:40 +03: #1601
-      error: ok ? undefined : [r?.code, r?.description, r?.action].filter(Boolean).join(': '),
+      error: ok ? undefined : [r?.code, r?.description, unknown ? undefined : r?.action].filter(Boolean).join(': '),
+      outcome_unknown: unknown || undefined,
       note,
     };
-    if (ok && ref) refs.set(ref, out);
+    if (ref) {
+      if (ok || unknown) refs.set(ref, out);
+      else refs.delete(ref); // a clear rejection: the caller may fix the input and retry with the same ref
+    }
     return ok ? text(out) : { isError: true, content: [{ type: 'text', text: JSON.stringify(out, null, 2) }] };
   }
 
@@ -210,7 +235,14 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     mobiles: { type: 'array', items: 'string', required: true, description: 'Phone numbers in international format, for example 965XXXXXXXX' },
     message: { type: 'string', required: true, description: 'SMS text, Arabic or English' },
   };
-  const REF_INPUT = { client_ref: { type: 'string', description: 'Optional id for this send; a repeated id returns the first result and sends nothing' } };
+  const REF_INPUT = {
+    client_ref: {
+      type: 'string',
+      description: 'Id for this send, for example an order number. Give one on every send and reuse the SAME id when you retry: ' +
+        'a repeated id returns the first result and sends nothing, also after a timeout or network error. ' +
+        'Ids are remembered until the server restarts.',
+    },
+  };
 
   return {
     preview_sms: {

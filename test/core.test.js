@@ -133,6 +133,72 @@ describe('send_sms', () => {
     assert.match(body(again).note, /not sent again/);
   });
 
+  // A send whose outcome is unknown (timeout, network error) must not be sent again by a retry with the same ref.
+  const answering = (answer) => {
+    const client = fakeClient();
+    client.send = async (mobiles, message, sender) => {
+      client.calls.push({ mobiles, message, sender });
+      if (answer instanceof Error) throw answer;
+      return answer;
+    };
+    return client;
+  };
+  const NET = { result: 'ERROR', code: 'NETWORK', description: 'timeout', action: 'Check your internet connection and try again.' };
+
+  it('client_ref holds after a network error: the retry sends nothing', async () => {
+    const client = answering(NET);
+    const t = createTools({ client, config: cfg() });
+    const first = await t.send_test_sms.handler({ mobiles: [NUM], message: 'x', client_ref: 'order-2' });
+    assert.equal(first.isError, true);
+    assert.equal(body(first).outcome_unknown, true);
+    assert.match(body(first).note, /outcome is unknown/);
+    assert.doesNotMatch(body(first).error, /try again/);
+    const again = await t.send_test_sms.handler({ mobiles: [NUM], message: 'x', client_ref: 'order-2' });
+    assert.equal(client.calls.length, 1);
+    assert.match(body(again).note, /unknown outcome.*not sent again/);
+  });
+
+  it('client_ref holds when the client throws', async () => {
+    const client = answering(new Error('socket hang up'));
+    const t = createTools({ client, config: cfg() });
+    const first = await t.send_test_sms.handler({ mobiles: [NUM], message: 'x', client_ref: 'order-3' });
+    assert.equal(body(first).outcome_unknown, true);
+    await t.send_test_sms.handler({ mobiles: [NUM], message: 'x', client_ref: 'order-3' });
+    assert.equal(client.calls.length, 1);
+  });
+
+  it('client_ref is freed after a clear ERRxxx rejection, so a fixed retry can send', async () => {
+    const client = answering({ result: 'ERROR', code: 'ERR003', description: 'Wrong username or password' });
+    const t = createTools({ client, config: cfg() });
+    const first = await t.send_test_sms.handler({ mobiles: [NUM], message: 'x', client_ref: 'order-4' });
+    assert.equal(body(first).outcome_unknown, undefined);
+    await t.send_test_sms.handler({ mobiles: [NUM], message: 'x', client_ref: 'order-4' });
+    assert.equal(client.calls.length, 2);
+  });
+
+  it('two parallel sends with the same client_ref send once', async () => {
+    const client = fakeClient();
+    const t = createTools({ client, config: cfg() });
+    const [a, b] = await Promise.all([
+      t.send_test_sms.handler({ mobiles: [NUM], message: 'x', client_ref: 'order-5' }),
+      t.send_test_sms.handler({ mobiles: [NUM], message: 'x', client_ref: 'order-5' }),
+    ]);
+    assert.equal(client.calls.length, 1);
+    assert.match(b.content[0].text, /still running/);
+    assert.equal(body(a).sent, true);
+  });
+
+  it('a network error without client_ref warns before a resend', async () => {
+    const t = createTools({ client: answering(NET), config: cfg() });
+    const r = await t.send_test_sms.handler({ mobiles: [NUM], message: 'x' });
+    assert.match(body(r).note, /Do not resend/);
+  });
+
+  it('the client_ref description tells the model to reuse it on a retry', () => {
+    const t = createTools({ client: fakeClient(), config: cfg() });
+    assert.match(t.send_test_sms.input.client_ref.description, /reuse the SAME id when you retry/);
+  });
+
   it('numbers are masked in results', async () => {
     const t = createTools({ client: fakeClient(), config: cfg() });
     for (const r of [await t.preview_sms.handler({ mobiles: [NUM], message: 'x' }), await t.send_test_sms.handler({ mobiles: [NUM], message: 'x' })]) {
