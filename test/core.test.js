@@ -44,11 +44,11 @@ describe('send_sms', () => {
   it('preview_sms sends nothing and reports parts and credits', async () => {
     const client = fakeClient();
     const t = createTools({ client, config: cfg() });
-    const r = await t.preview_sms.handler({ mobiles: [NUM, NUM2], message: 'Hello' });
+    const r = await t.preview_sms.handler({ mobile: NUM, message: 'Hello' });
     assert.equal(client.calls.length, 0);
     const b = body(r);
     assert.equal(b.sent, false);
-    assert.equal(b.estimated_credits, 2);
+    assert.equal(b.estimated_credits, 1);
     assert.equal(b.sender, 'MyShop');
   });
 
@@ -56,9 +56,9 @@ describe('send_sms', () => {
     const client = fakeClient();
     const live = fakeClient();
     const t = createTools({ client, liveClient: live, config: cfg({ allowLive: true }) });
-    assert.equal(body(await t.send_test_sms.handler({ mobiles: [NUM], message: 'Hi' })).sent, true);
+    assert.equal(body(await t.send_test_sms.handler({ mobile: NUM, message: 'Hi' })).sent, true);
     assert.equal(client.calls.length, 1);
-    const r = await t.send_sms.handler({ mobiles: [NUM], message: 'Hi' });
+    const r = await t.send_sms.handler({ mobile: NUM, message: 'Hi' });
     assert.equal(r.isError, true);
     assert.equal(live.calls.length, 0);
   });
@@ -66,7 +66,7 @@ describe('send_sms', () => {
   it('send_sms mode preview still previews, with a note', async () => {
     const client = fakeClient();
     const t = createTools({ client, config: cfg() });
-    const b = body(await t.send_sms.handler({ mobiles: [NUM], message: 'Hi', mode: 'preview' }));
+    const b = body(await t.send_sms.handler({ mobile: NUM, message: 'Hi', mode: 'preview' }));
     assert.equal(b.sent, false);
     assert.match(b.note, /preview_sms/);
     assert.equal(client.calls.length, 0);
@@ -75,7 +75,7 @@ describe('send_sms', () => {
   it('test mode goes through the test client with the fixed sender', async () => {
     const client = fakeClient();
     const t = createTools({ client, config: cfg() });
-    const r = await t.send_sms.handler({ mobiles: [NUM], message: 'Hello', mode: 'test' });
+    const r = await t.send_sms.handler({ mobile: NUM, message: 'Hello', mode: 'test' });
     assert.equal(client.calls.length, 1);
     assert.equal(client.calls[0].sender, 'MyShop');
     assert.equal(body(r).sent, true);
@@ -84,13 +84,13 @@ describe('send_sms', () => {
   it('live is refused unless the owner allowed it, and then needs confirm', async () => {
     const client = fakeClient();
     const live = fakeClient();
-    let r = await createTools({ client, liveClient: live, config: cfg() }).send_sms.handler({ mobiles: [NUM], message: 'x', mode: 'live', confirm: true });
+    let r = await createTools({ client, liveClient: live, config: cfg() }).send_sms.handler({ mobile: NUM, message: 'x', mode: 'live', confirm: true });
     assert.equal(r.isError, true);
     const t = createTools({ client, liveClient: live, config: cfg({ allowLive: true }) });
-    r = await t.send_sms.handler({ mobiles: [NUM], message: 'x', mode: 'live' });
+    r = await t.send_sms.handler({ mobile: NUM, message: 'x', mode: 'live' });
     assert.equal(r.isError, true);
     assert.equal(live.calls.length, 0);
-    r = await t.send_sms.handler({ mobiles: [NUM], message: 'x', mode: 'live', confirm: true });
+    r = await t.send_sms.handler({ mobile: NUM, message: 'x', mode: 'live', confirm: true });
     assert.equal(live.calls.length, 1);
     assert.equal(client.calls.length, 0);
   });
@@ -101,34 +101,43 @@ describe('send_sms', () => {
     const orig = live.send;
     live.send = async (...a) => ({ ...(await orig(...a)), test: true });
     const t = createTools({ client: fakeClient(), liveClient: live, config: cfg({ allowLive: true }) });
-    const b = body(await t.send_sms.handler({ mobiles: [NUM], message: 'x', mode: 'live', confirm: true }));
+    const b = body(await t.send_sms.handler({ mobile: NUM, message: 'x', mode: 'live', confirm: true }));
     assert.equal(b.account_test_mode, true);
     assert.match(b.note, /Test mode is on in your kwtSMS account/);
     const plain = body(await createTools({ client: fakeClient(), liveClient: fakeClient(), config: cfg({ allowLive: true }) })
-      .send_sms.handler({ mobiles: [NUM], message: 'x', mode: 'live', confirm: true }));
+      .send_sms.handler({ mobile: NUM, message: 'x', mode: 'live', confirm: true }));
     assert.equal(plain.account_test_mode, undefined);
     assert.equal(plain.note, undefined);
   });
 
-  it('enforces numbers per call, allowed prefixes and the hourly cap', async () => {
+  it('takes one number per call, enforces allowed prefixes and the hourly cap', async () => {
     const client = fakeClient();
-    const t = createTools({ client, config: cfg({ maxNumbersPerCall: 2, maxSendsPerHour: 3 }) });
-    assert.equal((await t.send_sms.handler({ mobiles: [NUM, NUM2, '96550000003'], message: 'x', mode: 'test' })).isError, true);
-    const foreign = await t.send_sms.handler({ mobiles: ['971500000001'], message: 'x', mode: 'test' });
+    const t = createTools({ client, config: cfg({ maxSendsPerHour: 2 }) });
+    assert.equal((await t.send_sms.handler({ mobiles: [NUM, NUM2], message: 'x', mode: 'test' })).isError, true);
+    assert.equal((await t.send_sms.handler({ mobile: [NUM, NUM2], message: 'x', mode: 'test' })).isError, true);
+    const foreign = await t.send_sms.handler({ mobile: '971500000001', message: 'x', mode: 'test' });
     assert.equal(foreign.isError, true);
     assert.equal(client.calls.length, 0);
-    await t.send_sms.handler({ mobiles: [NUM, NUM2], message: 'x', mode: 'test' });
-    const over = await t.send_sms.handler({ mobiles: [NUM, NUM2], message: 'x', mode: 'test' });
+    await t.send_sms.handler({ mobile: NUM, message: 'x', mode: 'test' });
+    await t.send_sms.handler({ mobile: NUM2, message: 'x', mode: 'test' });
+    const over = await t.send_sms.handler({ mobile: NUM, message: 'x', mode: 'test' });
     assert.equal(over.isError, true);
     assert.match(over.content[0].text, /Hourly limit/);
-    assert.equal(client.calls.length, 1);
+    assert.equal(client.calls.length, 2);
+  });
+
+  it('every tool input schema takes one phone number, never a list', () => {
+    const t = createTools({ client: fakeClient(), config: cfg() });
+    for (const [name, tool] of Object.entries(t)) {
+      for (const [k, v] of Object.entries(tool.input)) assert.notEqual(v.type, 'array', `${name}.${k} is an array`);
+    }
   });
 
   it('client_ref stops a repeated send', async () => {
     const client = fakeClient();
     const t = createTools({ client, config: cfg() });
-    await t.send_sms.handler({ mobiles: [NUM], message: 'x', mode: 'test', client_ref: 'order-1' });
-    const again = await t.send_sms.handler({ mobiles: [NUM], message: 'x', mode: 'test', client_ref: 'order-1' });
+    await t.send_sms.handler({ mobile: NUM, message: 'x', mode: 'test', client_ref: 'order-1' });
+    const again = await t.send_sms.handler({ mobile: NUM, message: 'x', mode: 'test', client_ref: 'order-1' });
     assert.equal(client.calls.length, 1);
     assert.match(body(again).note, /not sent again/);
   });
@@ -148,12 +157,12 @@ describe('send_sms', () => {
   it('client_ref holds after a network error: the retry sends nothing', async () => {
     const client = answering(NET);
     const t = createTools({ client, config: cfg() });
-    const first = await t.send_test_sms.handler({ mobiles: [NUM], message: 'x', client_ref: 'order-2' });
+    const first = await t.send_test_sms.handler({ mobile: NUM, message: 'x', client_ref: 'order-2' });
     assert.equal(first.isError, true);
     assert.equal(body(first).outcome_unknown, true);
     assert.match(body(first).note, /outcome is unknown/);
     assert.doesNotMatch(body(first).error, /try again/);
-    const again = await t.send_test_sms.handler({ mobiles: [NUM], message: 'x', client_ref: 'order-2' });
+    const again = await t.send_test_sms.handler({ mobile: NUM, message: 'x', client_ref: 'order-2' });
     assert.equal(client.calls.length, 1);
     assert.match(body(again).note, /unknown outcome.*not sent again/);
   });
@@ -161,18 +170,18 @@ describe('send_sms', () => {
   it('client_ref holds when the client throws', async () => {
     const client = answering(new Error('socket hang up'));
     const t = createTools({ client, config: cfg() });
-    const first = await t.send_test_sms.handler({ mobiles: [NUM], message: 'x', client_ref: 'order-3' });
+    const first = await t.send_test_sms.handler({ mobile: NUM, message: 'x', client_ref: 'order-3' });
     assert.equal(body(first).outcome_unknown, true);
-    await t.send_test_sms.handler({ mobiles: [NUM], message: 'x', client_ref: 'order-3' });
+    await t.send_test_sms.handler({ mobile: NUM, message: 'x', client_ref: 'order-3' });
     assert.equal(client.calls.length, 1);
   });
 
   it('client_ref is freed after a clear ERRxxx rejection, so a fixed retry can send', async () => {
     const client = answering({ result: 'ERROR', code: 'ERR003', description: 'Wrong username or password' });
     const t = createTools({ client, config: cfg() });
-    const first = await t.send_test_sms.handler({ mobiles: [NUM], message: 'x', client_ref: 'order-4' });
+    const first = await t.send_test_sms.handler({ mobile: NUM, message: 'x', client_ref: 'order-4' });
     assert.equal(body(first).outcome_unknown, undefined);
-    await t.send_test_sms.handler({ mobiles: [NUM], message: 'x', client_ref: 'order-4' });
+    await t.send_test_sms.handler({ mobile: NUM, message: 'x', client_ref: 'order-4' });
     assert.equal(client.calls.length, 2);
   });
 
@@ -180,8 +189,8 @@ describe('send_sms', () => {
     const client = fakeClient();
     const t = createTools({ client, config: cfg() });
     const [a, b] = await Promise.all([
-      t.send_test_sms.handler({ mobiles: [NUM], message: 'x', client_ref: 'order-5' }),
-      t.send_test_sms.handler({ mobiles: [NUM], message: 'x', client_ref: 'order-5' }),
+      t.send_test_sms.handler({ mobile: NUM, message: 'x', client_ref: 'order-5' }),
+      t.send_test_sms.handler({ mobile: NUM, message: 'x', client_ref: 'order-5' }),
     ]);
     assert.equal(client.calls.length, 1);
     assert.match(b.content[0].text, /still running/);
@@ -190,7 +199,7 @@ describe('send_sms', () => {
 
   it('a network error without client_ref warns before a resend', async () => {
     const t = createTools({ client: answering(NET), config: cfg() });
-    const r = await t.send_test_sms.handler({ mobiles: [NUM], message: 'x' });
+    const r = await t.send_test_sms.handler({ mobile: NUM, message: 'x' });
     assert.match(body(r).note, /Do not resend/);
   });
 
@@ -201,7 +210,7 @@ describe('send_sms', () => {
 
   it('numbers are masked in results', async () => {
     const t = createTools({ client: fakeClient(), config: cfg() });
-    for (const r of [await t.preview_sms.handler({ mobiles: [NUM], message: 'x' }), await t.send_test_sms.handler({ mobiles: [NUM], message: 'x' })]) {
+    for (const r of [await t.preview_sms.handler({ mobile: NUM, message: 'x' }), await t.send_test_sms.handler({ mobile: NUM, message: 'x' })]) {
       assert.ok(!JSON.stringify(body(r)).includes(NUM));
     }
   });
@@ -267,7 +276,7 @@ describe('MCP protocol', () => {
     for (const t of tools) assert.ok(t.title, `${t.name} has a title`);
     // 2026-12-01 07:51 +03: annotations.title equals the tool title (#1959)
     for (const t of tools) assert.equal(t.annotations.title, t.title, `${t.name} annotations.title`);
-    const r = await c.callTool({ name: 'preview_sms', arguments: { mobiles: [NUM], message: 'Hi' } });
+    const r = await c.callTool({ name: 'preview_sms', arguments: { mobile: NUM, message: 'Hi' } });
     assert.equal(JSON.parse(r.content[0].text).sent, false);
     await c.close();
   });
@@ -310,17 +319,14 @@ describe('rate guard', () => {
     await g.verify(); const r = await g.verify();
     assert.equal(n, 1); assert.equal(r[0], false);
   });
-  it('caps numbers per call at 200', () => {
-    assert.equal(configFromEnv({ KWTSMS_MCP_MAX_NUMBERS: '5000' }).maxNumbersPerCall, 200);
-  });
 });
 
 // 2026-11-09 16:22 +03: Claude plugin option names (CLAUDE_PLUGIN_OPTION_*)
 describe('plugin option names', () => {
   it('reads CLAUDE_PLUGIN_OPTION_* when the KWTSMS_* name is not set', () => {
-    const c = configFromEnv({ CLAUDE_PLUGIN_OPTION_USERNAME: 'u', CLAUDE_PLUGIN_OPTION_PASSWORD: 'p', CLAUDE_PLUGIN_OPTION_ALLOW_LIVE: 'true', CLAUDE_PLUGIN_OPTION_MAX_NUMBERS: '25', CLAUDE_PLUGIN_OPTION_ALLOWED_COUNTRIES: '965,966' });
+    const c = configFromEnv({ CLAUDE_PLUGIN_OPTION_USERNAME: 'u', CLAUDE_PLUGIN_OPTION_PASSWORD: 'p', CLAUDE_PLUGIN_OPTION_ALLOW_LIVE: 'true', CLAUDE_PLUGIN_OPTION_ALLOWED_COUNTRIES: '965,966' });
     assert.equal(c.username, 'u'); assert.equal(c.password, 'p'); assert.equal(c.allowLive, true);
-    assert.equal(c.maxNumbersPerCall, 25); assert.deepEqual(c.allowedPrefixes, ['965', '966']);
+    assert.deepEqual(c.allowedPrefixes, ['965', '966']);
   });
   it('KWTSMS_* wins when both are set', () => {
     assert.equal(configFromEnv({ KWTSMS_USERNAME: 'a', CLAUDE_PLUGIN_OPTION_USERNAME: 'b' }).username, 'a');
@@ -333,7 +339,7 @@ describe('exact credits', () => {
     const client = fakeClient();
     client.send = async () => ({ result: 'OK', 'msg-id': 'e0ee7c696a883ee63e5e77f95c08339c', numbers: 1, 'points-charged': 3, 'points-charged-exact': 2.5, 'balance-after': 44, 'balance-after-exact': 44.5 });
     const t = createTools({ client, config: cfg() });
-    const b = body(await t.send_test_sms.handler({ mobiles: [NUM], message: 'Hi' }));
+    const b = body(await t.send_test_sms.handler({ mobile: NUM, message: 'Hi' }));
     assert.equal(b.credits_charged, 2.5);
     assert.equal(b.balance_after, 44.5);
   });
@@ -342,7 +348,7 @@ describe('exact credits', () => {
     const client = fakeClient();
     client.send = async () => ({ result: 'OK', 'msg-id': 'abc', numbers: 1, 'points-charged': 3, 'balance-after': 44 });
     const t = createTools({ client, config: cfg() });
-    const b = body(await t.send_test_sms.handler({ mobiles: [NUM], message: 'Hi' }));
+    const b = body(await t.send_test_sms.handler({ mobile: NUM, message: 'Hi' }));
     assert.equal(b.credits_charged, 3);
     assert.equal(b.balance_after, 44);
   });

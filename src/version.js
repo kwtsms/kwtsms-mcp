@@ -14,4 +14,4 @@
 // 2026-11-09 16:22 +03: 0.2.1, reads Claude plugin option names
 // 2026-11-16 02:02 +03: 0.2.2, registry lists the hosted server (int-mcp-everywhere)
 // 2026-12-09 07:27 +03: 0.3.0 release (#2172 wave 1)
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';

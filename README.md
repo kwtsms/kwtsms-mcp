@@ -13,7 +13,7 @@
 [![kwtsms/kwtsms-mcp MCP server](https://glama.ai/mcp/servers/kwtsms/kwtsms-mcp/badges/score.svg)](https://glama.ai/mcp/servers/kwtsms/kwtsms-mcp)
 
 Send SMS from your AI assistant, through kwtSMS, the Kuwaiti SMS gateway. Tell Claude, Cursor, VS Code or any MCP
-client what to send and to whom, in English or Arabic: it writes the message, fixes the numbers, shows you the cost,
+client what to send and to whom, in English or Arabic: it writes the message, fixes the number, shows you the cost,
 and sends when you say yes. Free and open source.
 
 kwtSMS delivers to Zain, Ooredoo, stc and Virgin in Kuwait and to about 200 countries, with your own Sender ID,
@@ -21,11 +21,9 @@ free API testing and credits that do not expire.
 
 ## What you can do with it
 
-- **Market to your customers.** "Here is my customer list. Write a short Arabic offer for the weekend sale and send it
-  to everyone." The assistant writes the text, removes duplicates and broken numbers, shows how many messages and
-  credits it will use, and sends when you approve.
-- **Notify customers.** "Text everyone in this sheet whose order is ready." "Remind everyone booked for tomorrow."
-  "Send a payment reminder to the customers marked overdue." Your data, your words, no code.
+- **Notify a customer.** "Text the customer on order 1042 that it is ready." "Send this client a payment reminder in
+  Arabic." The assistant writes the text, fixes the number, shows how many SMS parts and credits it will use, and sends
+  when you approve. One number per send.
 - **Alert yourself.** "When the build finishes, text me." "If the tests fail, send me an SMS." An agent that runs on a
   schedule can text you the morning sales total or a server warning.
 - **Write better messages.** Ask for a version that fits in one SMS, or an Arabic and an English version. Arabic fits
@@ -38,24 +36,24 @@ free API testing and credits that do not expire.
 ## Features
 
 - **Plain language in, correct request out.** No code, no JSON, no API manual.
-- **Numbers fixed for you.** Arabic and Persian digits, `+`, `00`, spaces and an extra `0` after the country code are
-  corrected, duplicates removed, and invalid numbers listed with the reason before anything is sent. Same rules as our
+- **Number fixed for you.** Arabic and Persian digits, `+`, `00`, spaces and an extra `0` after the country code are
+  corrected, and an invalid number is refused with the reason before anything is sent. Same rules as our
   official [JavaScript library](https://github.com/kwtsms/kwtsms-js).
 - **Clean messages.** Emoji, hidden characters and HTML that make a message fail or cost more are removed first.
-- **Cost before sending.** Every send starts as a preview: numbers, SMS parts and credits.
+- **Cost before sending.** Every send starts as a preview: number, SMS parts and credits.
 - **Safe by default.** Live sending is off until you, the account owner, switch it on (see [Safety](#safety)).
 
 ## Tools
 
 | Tool | What it does |
 |---|---|
-| `preview_sms` | Checks the numbers, cleans the message, counts SMS parts and credits. Sends nothing |
+| `preview_sms` | Checks the number, cleans the message, counts SMS parts and credits. Sends nothing |
 | `send_test_sms` | Test send (test=1): not delivered to any phone |
-| `send_sms` | Real SMS to up to 10 numbers per call, only when live sending is on |
+| `send_sms` | Real SMS to one number per call, only when live sending is on |
 | `get_balance` | Your credit balance |
 | `list_sender_ids` | Sender IDs on your account |
 | `check_coverage` | Countries your account can send to |
-| `validate_numbers` | Checks numbers without sending |
+| `validate_numbers` | Checks a number without sending |
 | `get_message_status` | Status of a sent message |
 
 ## Get started in 3 steps
@@ -145,24 +143,23 @@ apply there. Test with your own number first.
 | `KWTSMS_USERNAME`, `KWTSMS_PASSWORD` | required | kwtSMS API username and password |
 | `KWTSMS_SENDER_ID` | `KWT-SMS` | Sender ID for every send (KWT-SMS is for testing only) |
 | `KWTSMS_MCP_ALLOW_LIVE` | off | `1` or `true` allows live sending |
-| `KWTSMS_MCP_MAX_NUMBERS` | 10 | Numbers per call |
 | `KWTSMS_MCP_MAX_PER_HOUR` | 50 | Numbers per hour |
 | `KWTSMS_MCP_MAX_CREDITS_PER_DAY` | 100 | Credits per day |
 | `KWTSMS_MCP_ALLOWED_PREFIXES` | `965` | Allowed country codes, comma separated |
 | `KWTSMS_LOG_FILE` | off | Log file of API calls (password masked) |
 
-Sending to a bigger list? Raise the limits above. Run `npx -y kwtsms-mcp --help` for the same list.
+Sending to more numbers? Raise the hourly and daily limits above. Run `npx -y kwtsms-mcp --help` for the same list.
 
 ## Safety
 
 An AI model can be tricked by a web page or an email it reads. The server, not the model, enforces these rules:
 
-- **Preview first.** `preview_sms` only checks the numbers and counts parts and credits; it makes no network call.
+- **Preview first.** `preview_sms` only checks the number and counts parts and credits; it makes no network call.
 - **Test mode** (`send_test_sms`) sends with test=1: the message is never delivered, and its credits are held until you
   delete it from the Sending Queue in your kwtSMS account.
 - **Live sending** (`send_sms`) works only when you set `KWTSMS_MCP_ALLOW_LIVE=1`. It is marked as an action that
   changes things, so your AI tool asks you before each real send.
-- **Limits**: 10 numbers per call, 50 numbers an hour, 100 credits a day, Kuwait numbers only (change them in
+- **Limits**: one number per call, 50 numbers an hour, 100 credits a day, Kuwait numbers only (change them in
   [Settings](#settings)).
 - **Your Sender ID** is fixed in your settings; the model cannot choose another one.
 - **No double sends**: a repeated `client_ref` returns the first result, also when the first send ended in a timeout or network error. Ids are kept in memory until the server restarts.

@@ -12,7 +12,7 @@ const tools = createTools({ client, liveClient: null, config });
 const bal = await tools.get_balance.handler();
 console.log('get_balance:', JSON.stringify(bal.content ?? bal));
 const res = await tools.send_test_sms.handler({
-  mobiles: [process.env.KWTSMS_TEST_NUMBER],
+  mobile: process.env.KWTSMS_TEST_NUMBER,
   message: 'kwtSMS MCP release live test',
 });
 console.log('send_test_sms:', JSON.stringify(res.content ?? res));

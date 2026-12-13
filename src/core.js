@@ -39,7 +39,7 @@ export function segments(text) {
 // KWTSMS_* names keep working for every other client. A KWTSMS_* value wins when both are set.
 const PLUGIN_NAMES = {
   KWTSMS_USERNAME: 'USERNAME', KWTSMS_PASSWORD: 'PASSWORD', KWTSMS_SENDER_ID: 'SENDER_ID', KWTSMS_MCP_ALLOW_LIVE: 'ALLOW_LIVE',
-  KWTSMS_MCP_MAX_NUMBERS: 'MAX_NUMBERS', KWTSMS_MCP_MAX_PER_HOUR: 'MAX_PER_HOUR',
+  KWTSMS_MCP_MAX_PER_HOUR: 'MAX_PER_HOUR',
   KWTSMS_MCP_MAX_CREDITS_PER_DAY: 'MAX_CREDITS_PER_DAY', KWTSMS_MCP_ALLOWED_PREFIXES: 'ALLOWED_COUNTRIES',
 };
 export function withPluginOptions(env) {
@@ -59,8 +59,6 @@ export function configFromEnv(rawEnv = process.env) {
     password: env.KWTSMS_PASSWORD || '',
     senderId: env.KWTSMS_SENDER_ID || 'KWT-SMS',
     allowLive: ['1', 'true'].includes(String(env.KWTSMS_MCP_ALLOW_LIVE || '').toLowerCase()), // 2026-11-08 18:07 +03: 'true' from Claude Code plugin settings
-    // 2026-11-09 12:23 +03: capped at 200 (one API call per send; the library would otherwise batch with short pauses)
-    maxNumbersPerCall: Math.min(int(env.KWTSMS_MCP_MAX_NUMBERS, 10), 200),
     maxSendsPerHour: int(env.KWTSMS_MCP_MAX_PER_HOUR, 50),
     maxCreditsPerDay: int(env.KWTSMS_MCP_MAX_CREDITS_PER_DAY, 100),
     allowedPrefixes: (env.KWTSMS_MCP_ALLOWED_PREFIXES || '965').split(',').map((s) => s.trim()).filter(Boolean),
@@ -122,20 +120,17 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
   const sentLog = []; // { at, numbers, credits } for the hourly and daily caps
   const refs = new Map(); // client_ref -> earlier result
 
-  function prepare(mobiles, message) {
-    if (!Array.isArray(mobiles) || mobiles.length === 0) return { error: 'Give at least one phone number.' };
-    if (mobiles.length > config.maxNumbersPerCall) {
-      return { error: `At most ${config.maxNumbersPerCall} numbers per call (set by the account owner).` };
-    }
+  // One phone number per call: the tools never take a list of recipients.
+  function prepare(mobile, message) {
+    const raw = typeof mobile === 'number' ? String(mobile) : mobile;
+    if (typeof raw !== 'string' || !raw.trim()) return { error: 'Give one phone number.' };
     const valid = [];
     const invalid = [];
-    for (const raw of mobiles) {
-      const [ok, err, normalized] = validatePhoneInput(String(raw));
-      if (!ok) invalid.push({ input: String(raw), error: err });
-      else if (!config.allowedPrefixes.some((p) => normalized.startsWith(p))) {
-        invalid.push({ input: String(raw), error: `country not allowed (allowed: ${config.allowedPrefixes.join(', ')})` });
-      } else if (!valid.includes(normalized)) valid.push(normalized);
-    }
+    const [ok, err, normalized] = validatePhoneInput(raw);
+    if (!ok) invalid.push({ input: raw, error: err });
+    else if (!config.allowedPrefixes.some((p) => normalized.startsWith(p))) {
+      invalid.push({ input: raw, error: `country not allowed (allowed: ${config.allowedPrefixes.join(', ')})` });
+    } else valid.push(normalized);
     const cleaned = cleanMessage(String(message || ''));
     if (!cleaned.trim()) return { error: 'The message is empty after cleaning (emoji and hidden characters are removed).' };
     const seg = segments(cleaned);
@@ -182,13 +177,13 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     };
   }
 
-  async function doSend(kind, { mobiles, message, client_ref: ref }, extraNote) {
+  async function doSend(kind, { mobile, message, client_ref: ref }, extraNote) {
     if (ref && refs.has(ref)) {
       const earlier = refs.get(ref);
       if (earlier === PENDING) return fail('A send with this client_ref is still running. Wait for its result; nothing was sent again.');
       return text({ ...earlier, note: earlier.outcome_unknown ? NOTE_REF_UNKNOWN : 'Already sent with this client_ref; not sent again.' });
     }
-    const p = prepare(mobiles, message);
+    const p = prepare(mobile, message);
     if (p.error) return fail(p.error);
     const summary = summaryOf(p, kind);
     if (p.valid.length === 0) return fail('No valid numbers to send to.');
@@ -232,7 +227,7 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
   }
 
   const SEND_INPUT = {
-    mobiles: { type: 'array', items: 'string', required: true, description: 'Phone numbers in international format, for example 965XXXXXXXX' },
+    mobile: { type: 'string', required: true, description: 'One phone number in international format, for example 965XXXXXXXX' },
     message: { type: 'string', required: true, description: 'SMS text, Arabic or English' },
   };
   const REF_INPUT = {
@@ -248,12 +243,12 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     preview_sms: {
       title: 'Preview SMS',
       description:
-        'Checks and normalizes the phone numbers, cleans the message, and counts SMS parts and credits. Sends nothing ' +
+        'Checks and normalizes one phone number, cleans the message, and counts SMS parts and credits. Sends nothing ' +
         'and makes no network call. Shows the Sender ID that sending uses.',
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       input: { ...SEND_INPUT },
-      async handler({ mobiles, message }) {
-        const p = prepare(mobiles, message);
+      async handler({ mobile, message }) {
+        const p = prepare(mobile, message);
         if (p.error) return fail(p.error);
         return text({ ...summaryOf(p, 'preview'), sent: false });
       },
@@ -262,7 +257,7 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     send_test_sms: {
       title: 'Send test SMS',
       description:
-        'Sends the SMS through kwtSMS in test mode (test=1): it is not delivered to any phone. Its credits are held ' +
+        'Sends the SMS to one phone number through kwtSMS in test mode (test=1): it is not delivered. Its credits are held ' +
         'until the message is deleted from the Sending Queue in the kwtSMS account. Hourly and daily limits apply.',
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       input: { ...SEND_INPUT, ...REF_INPUT },
@@ -274,7 +269,7 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     send_sms: {
       title: 'Send SMS',
       description:
-        'Sends the SMS through kwtSMS to real phones and charges credits. Works only when the account owner switched ' +
+        'Sends the SMS to one phone number through kwtSMS and charges credits. Works only when the account owner switched ' +
         'live sending on (KWTSMS_MCP_ALLOW_LIVE) and requires confirm: true. The Sender ID is the one the owner set. ' +
         'Hourly and daily limits apply.',
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
@@ -286,7 +281,7 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
       },
       async handler({ mode, confirm = false, ...args }) {
         if (mode === 'preview') {
-          const p = prepare(args.mobiles, args.message);
+          const p = prepare(args.mobile, args.message);
           if (p.error) return fail(p.error);
           return text({ ...summaryOf(p, 'preview'), sent: false, note: NOTE_OLD });
         }
@@ -339,15 +334,15 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     },
 
     validate_numbers: {
-      title: 'Validate numbers',
-      description: 'Checks phone numbers with the kwtSMS API and returns them as valid, invalid or not covered. Sends nothing.',
+      title: 'Validate a number',
+      description: 'Checks one phone number with the kwtSMS API and returns it as valid, invalid or not covered. Sends nothing.',
       // 2026-12-06 12:41 +03: bounded private account read: openWorldHint false, destructiveHint false (OpenAI app guidelines: 'A tool confined to a bounded private account ... may use false'; MCP: closed domain). #2166 c28108
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-      input: { mobiles: { type: 'array', items: 'string', required: true, description: 'Phone numbers' } },
-      async handler({ mobiles }) {
-        if (!Array.isArray(mobiles) || mobiles.length === 0) return fail('Give at least one phone number.');
-        if (mobiles.length > 200) return fail('At most 200 numbers per call.');
-        const r = await client.validate(mobiles.map(String));
+      input: { mobile: { type: 'string', required: true, description: 'One phone number in international format' } },
+      async handler({ mobile }) {
+        const raw = typeof mobile === 'number' ? String(mobile) : mobile;
+        if (typeof raw !== 'string' || !raw.trim()) return fail('Give one phone number.');
+        const r = await client.validate([raw]);
         const m = (list) => (Array.isArray(list) ? list.map((n) => mask(String(n))) : list);
         // 2026-11-09 15:35 +03: an API failure is an error result (review criteria: actionable errors)
         if (r?.error || r?.result === 'ERROR') return fail(`Could not validate: ${[r?.code, r?.description || r?.error].filter(Boolean).join(': ')}`);

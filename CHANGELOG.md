@@ -1,12 +1,14 @@
 # Changelog
 
-## [Unreleased]
+## [0.4.0] - 2026-12-13
+
+### Changed
+- Preview, test send, send and validate take one phone number per call (`mobile`, a string). The `mobiles` list and
+  the `KWTSMS_MCP_MAX_NUMBERS` setting are removed.
+- The client_ref description asks the model to reuse the same id when it retries a send.
 
 ### Fixed
 - Bug fixes.
-
-### Changed
-- The client_ref description asks the model to reuse the same id when it retries a send.
 
 ## [0.3.0] - 2026-12-09
 
