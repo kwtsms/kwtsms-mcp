@@ -32,7 +32,7 @@ export function segments(text) {
 }
 
 /** Reads the operator's settings from the environment; nothing here can be changed by the AI model. */
-// Claude plugin settings arrive as CLAUDE_PLUGIN_OPTION_<KEY> (Anthropic directory lint); the
+// Plugin hosts pass settings with the PLUGIN_OPTION_<KEY> names (see withPluginOptions); the
 // KWTSMS_* names keep working for every other client. A KWTSMS_* value wins when both are set.
 const PLUGIN_NAMES = {
   KWTSMS_USERNAME: 'USERNAME', KWTSMS_PASSWORD: 'PASSWORD', KWTSMS_SENDER_ID: 'SENDER_ID', KWTSMS_MCP_ALLOW_LIVE: 'ALLOW_LIVE',
@@ -55,7 +55,7 @@ export function configFromEnv(rawEnv = process.env) {
     username: env.KWTSMS_USERNAME || '',
     password: env.KWTSMS_PASSWORD || '',
     senderId: env.KWTSMS_SENDER_ID || 'KWT-SMS',
-    allowLive: ['1', 'true'].includes(String(env.KWTSMS_MCP_ALLOW_LIVE || '').toLowerCase()), // 'true' comes from Claude Code plugin settings
+    allowLive: ['1', 'true'].includes(String(env.KWTSMS_MCP_ALLOW_LIVE || '').toLowerCase()), // 'true' comes from plugin settings
     maxSendsPerHour: int(env.KWTSMS_MCP_MAX_PER_HOUR, 50),
     maxCreditsPerDay: int(env.KWTSMS_MCP_MAX_CREDITS_PER_DAY, 100),
     allowedPrefixes: (env.KWTSMS_MCP_ALLOWED_PREFIXES || '965').split(',').map((s) => s.trim()).filter(Boolean),

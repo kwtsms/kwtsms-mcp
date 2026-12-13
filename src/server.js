@@ -8,7 +8,7 @@
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
-// Public brand icon (same file as the kwtSMS Claude plugin icon).
+// Public brand icon (same file as the kwtSMS plugin icon).
 export const ICON_URL = 'https://raw.githubusercontent.com/kwtsms/kwtsms-ai/main/plugins/kwtsms/assets/kwtsms-icon.png';
 import { z } from 'zod';
 import { createTools } from './core.js';
@@ -43,7 +43,7 @@ export function buildServer({ client, liveClient, config, now }) {
   for (const [name, tool] of Object.entries(tools)) {
     server.registerTool(
       name,
-      // Title also in annotations.title (the Claude connector form asks for it).
+      // Title also in annotations.title (connector directories ask for it).
       { title: tool.title, description: tool.description, inputSchema: toZod(tool.input), annotations: { title: tool.title, ...tool.annotations } },
       async (args) => {
         try {

@@ -324,9 +324,10 @@ describe('rate guard', () => {
 // 2026-11-09 16:22 +03: Claude plugin option names (CLAUDE_PLUGIN_OPTION_*)
 describe('plugin option names', () => {
   it('reads CLAUDE_PLUGIN_OPTION_* when the KWTSMS_* name is not set', () => {
-    const c = configFromEnv({ CLAUDE_PLUGIN_OPTION_USERNAME: 'u', CLAUDE_PLUGIN_OPTION_PASSWORD: 'p', CLAUDE_PLUGIN_OPTION_ALLOW_LIVE: 'true', CLAUDE_PLUGIN_OPTION_ALLOWED_COUNTRIES: '965,966' });
+    const c = configFromEnv({ CLAUDE_PLUGIN_OPTION_USERNAME: 'u', CLAUDE_PLUGIN_OPTION_PASSWORD: 'p', CLAUDE_PLUGIN_OPTION_ALLOW_LIVE: 'true', CLAUDE_PLUGIN_OPTION_MAX_NUMBERS: '25', CLAUDE_PLUGIN_OPTION_ALLOWED_COUNTRIES: '965,966' });
     assert.equal(c.username, 'u'); assert.equal(c.password, 'p'); assert.equal(c.allowLive, true);
     assert.deepEqual(c.allowedPrefixes, ['965', '966']);
+    assert.equal(c.maxNumbersPerCall, undefined); // the old per-call setting is ignored
   });
   it('KWTSMS_* wins when both are set', () => {
     assert.equal(configFromEnv({ KWTSMS_USERNAME: 'a', CLAUDE_PLUGIN_OPTION_USERNAME: 'b' }).username, 'a');
