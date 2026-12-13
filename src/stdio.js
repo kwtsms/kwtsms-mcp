@@ -1,9 +1,6 @@
 #!/usr/bin/env node
 /**
  * FILE:      src/stdio.js
- * CREATED:   2026-11-08 17:05 +03
- * TASK:      new-int-w1-mcp
- * AUTHOR:    M Alhassoun
  * WHAT:      `kwtsms-mcp` command: runs the kwtSMS MCP server over stdio for Claude Desktop, Claude Code, Cursor and
  *            any MCP client. Settings come only from environment variables (see README).
  * WHY:       AI assistants start local MCP servers as a process and talk JSON-RPC over stdin/stdout.
@@ -45,7 +42,7 @@ if (!config.username || !config.password) {
   process.exit(1);
 }
 const options = { senderId: config.senderId, logFile: process.env.KWTSMS_LOG_FILE || '', appName: `kwtsms-mcp/${VERSION}` };
-// 2026-11-09 12:23 +03: both clients share one rate guard state through a single guarded dispatcher (#1165)
+// Both clients share one rate guard state through a single guarded dispatcher.
 const testRaw = new KwtSMS(config.username, config.password, { ...options, testMode: true });
 const liveRaw = config.allowLive ? new KwtSMS(config.username, config.password, { ...options, testMode: false }) : null;
 const guard = guardClient({

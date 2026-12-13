@@ -1,8 +1,5 @@
 /**
  * FILE:      src/server.js
- * CREATED:   2026-11-08 17:05 +03
- * TASK:      new-int-w1-mcp
- * AUTHOR:    M Alhassoun
  * WHAT:      Builds the MCP server: registers every tool from src/core.js with its input schema and annotations.
  * WHY:       Shared by the stdio entry (src/stdio.js) and a later Streamable HTTP entry.
  * USAGE:     const server = buildServer({ client, liveClient, config }); await server.connect(transport)
@@ -11,7 +8,7 @@
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
-// 2026-11-17 23:59 +03: public brand icon (same file as the kwtSMS Claude plugin icon), job 80
+// Public brand icon (same file as the kwtSMS Claude plugin icon).
 export const ICON_URL = 'https://raw.githubusercontent.com/kwtsms/kwtsms-ai/main/plugins/kwtsms/assets/kwtsms-icon.png';
 import { z } from 'zod';
 import { createTools } from './core.js';
@@ -33,8 +30,8 @@ function toZod(input) {
 }
 
 export function buildServer({ client, liveClient, config, now }) {
-  // 2026-11-17 23:59 +03: brand icon, title and website in serverInfo (MCP 2025-11-25 icons), so clients that render
-  // server icons show the kwtSMS logo; Boss voice 1220, workqueue job 80
+  // Brand icon, title and website in serverInfo (MCP 2025-11-25 icons), so clients that render
+  // server icons show the kwtSMS logo.
   const server = new McpServer({
     name: 'kwtsms',
     title: 'kwtSMS',
@@ -46,7 +43,7 @@ export function buildServer({ client, liveClient, config, now }) {
   for (const [name, tool] of Object.entries(tools)) {
     server.registerTool(
       name,
-      // 2026-12-01 07:51 +03: title also in annotations.title (Claude connector form flagged 'Missing title annotation'), #1959
+      // Title also in annotations.title (the Claude connector form asks for it).
       { title: tool.title, description: tool.description, inputSchema: toZod(tool.input), annotations: { title: tool.title, ...tool.annotations } },
       async (args) => {
         try {

@@ -1,6 +1,4 @@
 // FILE:    scripts/live-test.mjs
-// CREATED: 2026-12-09 14:08 +03
-// TASK:    #2172 (release check, manager c31035)
 // WHAT:    Release live check: get_balance + send_test_sms through the server's own tools (test client only).
 // USAGE:   run by .github/workflows/live-test.yml only (needs KWTSMS_USERNAME, KWTSMS_PASSWORD, KWTSMS_TEST_NUMBER).
 import { KwtSMS } from 'kwtsms';
