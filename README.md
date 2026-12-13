@@ -130,7 +130,7 @@ there. Your AI tool gets a sign-in token, never your password.
 | Platform | How to use kwtSMS there |
 |---|---|
 | [Zapier MCP](https://zapier.com/mcp/kwtsms) | Uses the kwtSMS app on Zapier |
-| [Pipedream MCP](https://mcp.pipedream.com/app/kwtsms) | Uses the kwtSMS app on Pipedream |
+| [Pipedream](https://pipedream.com/apps/kwtsms) | Uses the kwtSMS app on Pipedream |
 | MCP gateways | Add `https://mcp.kwtsms.com/mcp` as a remote server, if the gateway supports OAuth sign-in |
 
 Zapier and Pipedream connect through their own kwtSMS apps, so the test mode, limits and preview of this server do not
