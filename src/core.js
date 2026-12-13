@@ -115,7 +115,8 @@ const mask = (n) => (n.length > 6 ? n.slice(0, 5) + '*'.repeat(n.length - 7) + n
  */
 export function createTools({ client, liveClient = null, config, now = () => Date.now() }) {
   const sentLog = []; // { at, numbers, credits } for the hourly and daily caps
-  const refs = new Map(); // client_ref -> earlier result
+  const refs = new Map(); // client_ref -> earlier result, oldest first
+  const MAX_REFS = 5000; // memory bound: the oldest id is forgotten first
 
   // One phone number per call: the tools never take a list of recipients.
   function prepare(mobile, message) {
@@ -175,6 +176,7 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
   }
 
   async function doSend(kind, { mobile, message, client_ref: ref }, extraNote) {
+    if (ref && String(ref).length > 128) return fail('client_ref is too long (at most 128 characters). Nothing was sent.');
     if (ref && refs.has(ref)) {
       const earlier = refs.get(ref);
       if (earlier === PENDING) return fail('A send with this client_ref is still running. Wait for its result; nothing was sent again.');
@@ -188,7 +190,10 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     if (blocked) return fail(blocked);
     const api = kind === 'live' ? liveClient : client;
     // Hold the ref before the request: a retry or a parallel call with the same ref must not send twice.
-    if (ref) refs.set(ref, PENDING);
+    if (ref) {
+      refs.set(ref, PENDING);
+      if (refs.size > MAX_REFS) refs.delete(refs.keys().next().value);
+    }
     let r;
     try {
       r = await api.send(p.valid, p.cleaned, config.senderId);
@@ -198,10 +203,11 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     // Prefer the *-exact credit fields; the plain key gets the exact value.
     if (r) for (const k of ['points-charged', 'balance-after']) if (typeof r[`${k}-exact`] === 'number') r[k] = r[`${k}-exact`];
     const ok = r && (r.result === 'OK' || r.result === 'PARTIAL');
-    if (ok) sentLog.push({ at: now(), numbers: p.valid.length, credits: Number(r['points-charged'] ?? p.credits) });
     const accountTest = ok && kind === 'live' && r.test === true; // the account's own Test mode forced test=1
     // kwtSMS answered with an ERRxxx code: nothing was sent. Any other failure (timeout, network) may have sent it.
     const unknown = !ok && !/^ERR\d+$/.test(String(r?.code || ''));
+    // An unknown outcome may have sent: it counts toward the hourly and daily caps too.
+    if (ok || unknown) sentLog.push({ at: now(), numbers: p.valid.length, credits: ok ? Number(r['points-charged'] ?? p.credits) : p.credits });
     const note = [kind === 'test' ? NOTE_TEST : '', accountTest ? NOTE_ACCOUNT_TEST : '', unknown ? NOTE_UNKNOWN : '', extraNote || '']
       .filter(Boolean).join(' ') || undefined;
     const out = {
@@ -232,7 +238,7 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
       type: 'string',
       description: 'Id for this send, for example an order number. Give one on every send and reuse the SAME id when you retry: ' +
         'a repeated id returns the first result and sends nothing, also after a timeout or network error. ' +
-        'Ids are remembered until the server restarts.',
+        'At most 128 characters; the last 5000 ids are remembered until the server restarts.',
     },
   };
 

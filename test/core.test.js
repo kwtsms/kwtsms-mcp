@@ -203,6 +203,45 @@ describe('send_sms', () => {
     assert.match(body(r).note, /Do not resend/);
   });
 
+  it('an unknown outcome counts toward the hourly cap (new refs cannot pass it)', async () => {
+    const client = answering(NET);
+    const t = createTools({ client, config: cfg({ maxSendsPerHour: 2 }) });
+    await t.send_test_sms.handler({ mobile: NUM, message: 'x', client_ref: 'u-1' });
+    await t.send_test_sms.handler({ mobile: NUM, message: 'x', client_ref: 'u-2' });
+    const third = await t.send_test_sms.handler({ mobile: NUM, message: 'x', client_ref: 'u-3' });
+    assert.match(third.content[0].text, /Hourly limit/);
+    assert.equal(client.calls.length, 2);
+  });
+
+  it('a clear ERRxxx rejection does not count toward the caps', async () => {
+    const client = answering({ result: 'ERROR', code: 'ERR003', description: 'Wrong username or password' });
+    const t = createTools({ client, config: cfg({ maxSendsPerHour: 1 }) });
+    await t.send_test_sms.handler({ mobile: NUM, message: 'x' });
+    await t.send_test_sms.handler({ mobile: NUM, message: 'x' });
+    assert.equal(client.calls.length, 2);
+  });
+
+  it('refuses a client_ref over 128 characters before any API call', async () => {
+    const client = fakeClient();
+    const t = createTools({ client, config: cfg() });
+    const r = await t.send_test_sms.handler({ mobile: NUM, message: 'x', client_ref: 'a'.repeat(129) });
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /too long/);
+    assert.equal(client.calls.length, 0);
+    assert.equal(body(await t.send_test_sms.handler({ mobile: NUM, message: 'x', client_ref: 'a'.repeat(128) })).sent, true);
+  });
+
+  it('keeps at most 5000 client_ref ids, the oldest is forgotten first', async () => {
+    const client = fakeClient();
+    const t = createTools({ client, config: cfg({ maxSendsPerHour: 1e9, maxCreditsPerDay: 1e9 }) });
+    for (let i = 0; i <= 5000; i++) await t.send_test_sms.handler({ mobile: NUM, message: 'x', client_ref: `r-${i}` });
+    assert.equal(client.calls.length, 5001);
+    await t.send_test_sms.handler({ mobile: NUM, message: 'x', client_ref: 'r-5000' }); // newest: still known
+    assert.equal(client.calls.length, 5001);
+    await t.send_test_sms.handler({ mobile: NUM, message: 'x', client_ref: 'r-0' }); // oldest: forgotten, sends
+    assert.equal(client.calls.length, 5002);
+  });
+
   it('the client_ref description tells the model to reuse it on a retry', () => {
     const t = createTools({ client: fakeClient(), config: cfg() });
     assert.match(t.send_test_sms.input.client_ref.description, /reuse the SAME id when you retry/);

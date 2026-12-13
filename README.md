@@ -162,7 +162,7 @@ An AI model can be tricked by a web page or an email it reads. The server, not t
 - **Limits**: one number per call, 50 numbers an hour, 100 credits a day, Kuwait numbers only (change them in
   [Settings](#settings)).
 - **Your Sender ID** is fixed in your settings; the model cannot choose another one.
-- **No double sends**: a repeated `client_ref` returns the first result, also when the first send ended in a timeout or network error. Ids are kept in memory until the server restarts.
+- **No double sends**: a repeated `client_ref` returns the first result, also when the first send ended in a timeout or network error. The last 5,000 ids (up to 128 characters each) are kept in memory until the server restarts.
 - **Protects your server's address**: repeated wrong-password calls from one address get that address blocked, so
   after a wrong password or another account error the server stops calling the API until you fix it and restart,
   instead of retrying in a loop. Calls are also sent one at a time, at a calm pace.
