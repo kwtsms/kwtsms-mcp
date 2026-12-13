@@ -1,8 +1,5 @@
 /**
  * FILE:      src/core.js
- * CREATED:   2026-11-08 17:05 +03
- * TASK:      new-int-w1-mcp (Boss 2026-11-08 16:46: one new integration a week, AI side first)
- * AUTHOR:    M Alhassoun
  * WHAT:      The kwtSMS MCP tool layer: tool definitions, input checks, send safety (modes, caps, allowed prefixes,
  *            fixed sender, client_ref de-duplication) and SMS segment math. No transport code here.
  * WHY:       One tool layer for every transport: stdio now (src/stdio.js), Streamable HTTP later (hosted server).
@@ -35,11 +32,11 @@ export function segments(text) {
 }
 
 /** Reads the operator's settings from the environment; nothing here can be changed by the AI model. */
-// 2026-11-09 16:22 +03: Claude plugin settings arrive as CLAUDE_PLUGIN_OPTION_<KEY> (Anthropic directory lint); the
+// Plugin hosts pass settings with the PLUGIN_OPTION_<KEY> names (see withPluginOptions); the
 // KWTSMS_* names keep working for every other client. A KWTSMS_* value wins when both are set.
 const PLUGIN_NAMES = {
   KWTSMS_USERNAME: 'USERNAME', KWTSMS_PASSWORD: 'PASSWORD', KWTSMS_SENDER_ID: 'SENDER_ID', KWTSMS_MCP_ALLOW_LIVE: 'ALLOW_LIVE',
-  KWTSMS_MCP_MAX_NUMBERS: 'MAX_NUMBERS', KWTSMS_MCP_MAX_PER_HOUR: 'MAX_PER_HOUR',
+  KWTSMS_MCP_MAX_PER_HOUR: 'MAX_PER_HOUR',
   KWTSMS_MCP_MAX_CREDITS_PER_DAY: 'MAX_CREDITS_PER_DAY', KWTSMS_MCP_ALLOWED_PREFIXES: 'ALLOWED_COUNTRIES',
 };
 export function withPluginOptions(env) {
@@ -58,16 +55,14 @@ export function configFromEnv(rawEnv = process.env) {
     username: env.KWTSMS_USERNAME || '',
     password: env.KWTSMS_PASSWORD || '',
     senderId: env.KWTSMS_SENDER_ID || 'KWT-SMS',
-    allowLive: ['1', 'true'].includes(String(env.KWTSMS_MCP_ALLOW_LIVE || '').toLowerCase()), // 2026-11-08 18:07 +03: 'true' from Claude Code plugin settings
-    // 2026-11-09 12:23 +03: capped at 200 (one API call per send; the library would otherwise batch with short pauses)
-    maxNumbersPerCall: Math.min(int(env.KWTSMS_MCP_MAX_NUMBERS, 10), 200),
+    allowLive: ['1', 'true'].includes(String(env.KWTSMS_MCP_ALLOW_LIVE || '').toLowerCase()), // 'true' comes from plugin settings
     maxSendsPerHour: int(env.KWTSMS_MCP_MAX_PER_HOUR, 50),
     maxCreditsPerDay: int(env.KWTSMS_MCP_MAX_CREDITS_PER_DAY, 100),
     allowedPrefixes: (env.KWTSMS_MCP_ALLOWED_PREFIXES || '965').split(',').map((s) => s.trim()).filter(Boolean),
   };
 }
 
-// 2026-11-09 12:27 +03 (#1165): the kwtSMS firewall bans an
+// The kwtSMS firewall bans an
 // address after repeated FAILED logins (ERR003); successful calls are not counted. So the important part is to stop
 // after an account error instead of retrying; spacing the calls (one at a time) is extra care for loops.
 export const MIN_GAP_MS = 1500; // one call at a time, a calm pace
@@ -120,22 +115,20 @@ const mask = (n) => (n.length > 6 ? n.slice(0, 5) + '*'.repeat(n.length - 7) + n
  */
 export function createTools({ client, liveClient = null, config, now = () => Date.now() }) {
   const sentLog = []; // { at, numbers, credits } for the hourly and daily caps
-  const refs = new Map(); // client_ref -> earlier result
+  const refs = new Map(); // client_ref -> earlier result, oldest first
+  const MAX_REFS = 5000; // memory bound: the oldest id is forgotten first
 
-  function prepare(mobiles, message) {
-    if (!Array.isArray(mobiles) || mobiles.length === 0) return { error: 'Give at least one phone number.' };
-    if (mobiles.length > config.maxNumbersPerCall) {
-      return { error: `At most ${config.maxNumbersPerCall} numbers per call (set by the account owner).` };
-    }
+  // One phone number per call: the tools never take a list of recipients.
+  function prepare(mobile, message) {
+    const raw = typeof mobile === 'number' ? String(mobile) : mobile;
+    if (typeof raw !== 'string' || !raw.trim()) return { error: 'Give one phone number.' };
     const valid = [];
     const invalid = [];
-    for (const raw of mobiles) {
-      const [ok, err, normalized] = validatePhoneInput(String(raw));
-      if (!ok) invalid.push({ input: String(raw), error: err });
-      else if (!config.allowedPrefixes.some((p) => normalized.startsWith(p))) {
-        invalid.push({ input: String(raw), error: `country not allowed (allowed: ${config.allowedPrefixes.join(', ')})` });
-      } else if (!valid.includes(normalized)) valid.push(normalized);
-    }
+    const [ok, err, normalized] = validatePhoneInput(raw);
+    if (!ok) invalid.push({ input: raw, error: err });
+    else if (!config.allowedPrefixes.some((p) => normalized.startsWith(p))) {
+      invalid.push({ input: raw, error: `country not allowed (allowed: ${config.allowedPrefixes.join(', ')})` });
+    } else valid.push(normalized);
     const cleaned = cleanMessage(String(message || ''));
     if (!cleaned.trim()) return { error: 'The message is empty after cleaning (emoji and hidden characters are removed).' };
     const seg = segments(cleaned);
@@ -151,15 +144,22 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     return null;
   }
 
-  // 2026-11-09 15:35 +03: 0.2.0, Anthropic directory rules (read and write in separate tools; descriptions state facts only):
+  // Directory rules (read and write in separate tools; descriptions state facts only):
   // preview_sms is read-only and local, send_test_sms delivers nothing, send_sms is the live send. send_sms still
   // accepts the 0.1.x `mode` argument (preview, test) so older prompts keep working; it says so in its result.
   const NOTE_TEST = 'Test send: not delivered; its credits are held until you delete it from the Sending Queue in your kwtSMS account.';
   const NOTE_OLD = 'mode is from kwtsms-mcp 0.1; use preview_sms or send_test_sms.';
-  // 2026-11-23 18:40 +03: #1601 item 3 (field live #1534 c15302): the send answer carries "test": true when the account's own
+  // The send answer carries "test": true when the account's own
   // Test mode setting forced test=1; then a live send was NOT delivered and the user must be told why.
   const NOTE_ACCOUNT_TEST = 'Test mode is on in your kwtSMS account: this SMS was queued as a test and not delivered. ' +
     'Its credits are held until you delete it from the Sending Queue. Turn Test mode off in your kwtSMS account to deliver.';
+  // A timeout or network error says nothing about whether kwtSMS got the request: never invite a blind resend.
+  const NOTE_UNKNOWN = 'The outcome is unknown: the request may have reached kwtSMS and the SMS may be sent. ' +
+    'Do not resend with a new client_ref before checking the Sending Queue or reports in your kwtSMS account; ' +
+    'a retry with the same client_ref is safe and sends nothing.';
+  const NOTE_REF_UNKNOWN = 'The first send with this client_ref ended with an unknown outcome (timeout or network error); not sent again. ' +
+    'Check the Sending Queue or reports in your kwtSMS account.';
+  const PENDING = Symbol('pending');
 
   function summaryOf(p, kind) {
     return {
@@ -175,22 +175,41 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     };
   }
 
-  async function doSend(kind, { mobiles, message, client_ref: ref }, extraNote) {
-    if (ref && refs.has(ref)) return text({ ...refs.get(ref), note: 'Already sent with this client_ref; not sent again.' });
-    const p = prepare(mobiles, message);
+  async function doSend(kind, { mobile, message, client_ref: ref }, extraNote) {
+    if (ref && String(ref).length > 128) return fail('client_ref is too long (at most 128 characters). Nothing was sent.');
+    if (ref && refs.has(ref)) {
+      const earlier = refs.get(ref);
+      if (earlier === PENDING) return fail('A send with this client_ref is still running. Wait for its result; nothing was sent again.');
+      return text({ ...earlier, note: earlier.outcome_unknown ? NOTE_REF_UNKNOWN : 'Already sent with this client_ref; not sent again.' });
+    }
+    const p = prepare(mobile, message);
     if (p.error) return fail(p.error);
     const summary = summaryOf(p, kind);
     if (p.valid.length === 0) return fail('No valid numbers to send to.');
     const blocked = capsBlock(p.valid.length, p.credits);
     if (blocked) return fail(blocked);
     const api = kind === 'live' ? liveClient : client;
-    const r = await api.send(p.valid, p.cleaned, config.senderId);
-    // 2026-12-09 15:37 +03: prefer *-exact credit fields; plain key gets the exact value (#2172)
+    // Hold the ref before the request: a retry or a parallel call with the same ref must not send twice.
+    if (ref) {
+      refs.set(ref, PENDING);
+      if (refs.size > MAX_REFS) refs.delete(refs.keys().next().value);
+    }
+    let r;
+    try {
+      r = await api.send(p.valid, p.cleaned, config.senderId);
+    } catch (e) {
+      r = { result: 'ERROR', code: 'NETWORK', description: String(e?.message || e) };
+    }
+    // Prefer the *-exact credit fields; the plain key gets the exact value.
     if (r) for (const k of ['points-charged', 'balance-after']) if (typeof r[`${k}-exact`] === 'number') r[k] = r[`${k}-exact`];
     const ok = r && (r.result === 'OK' || r.result === 'PARTIAL');
-    if (ok) sentLog.push({ at: now(), numbers: p.valid.length, credits: Number(r['points-charged'] ?? p.credits) });
-    const accountTest = ok && kind === 'live' && r.test === true; // 2026-11-23 18:40 +03: #1601, account Test mode forced test=1
-    const note = [kind === 'test' ? NOTE_TEST : '', accountTest ? NOTE_ACCOUNT_TEST : '', extraNote || ''].filter(Boolean).join(' ') || undefined;
+    const accountTest = ok && kind === 'live' && r.test === true; // the account's own Test mode forced test=1
+    // kwtSMS answered with an ERRxxx code: nothing was sent. Any other failure (timeout, network) may have sent it.
+    const unknown = !ok && !/^ERR\d+$/.test(String(r?.code || ''));
+    // An unknown outcome may have sent: it counts toward the hourly and daily caps too.
+    if (ok || unknown) sentLog.push({ at: now(), numbers: p.valid.length, credits: ok ? Number(r['points-charged'] ?? p.credits) : p.credits });
+    const note = [kind === 'test' ? NOTE_TEST : '', accountTest ? NOTE_ACCOUNT_TEST : '', unknown ? NOTE_UNKNOWN : '', extraNote || '']
+      .filter(Boolean).join(' ') || undefined;
     const out = {
       ...summary,
       sent: ok,
@@ -198,30 +217,41 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
       msg_id: r?.['msg-id'],
       credits_charged: r?.['points-charged'],
       balance_after: r?.['balance-after'],
-      account_test_mode: accountTest || undefined, // 2026-11-23 18:40 +03: #1601
-      error: ok ? undefined : [r?.code, r?.description, r?.action].filter(Boolean).join(': '),
+      account_test_mode: accountTest || undefined,
+      error: ok ? undefined : [r?.code, r?.description, unknown ? undefined : r?.action].filter(Boolean).join(': '),
+      outcome_unknown: unknown || undefined,
       note,
     };
-    if (ok && ref) refs.set(ref, out);
+    if (ref) {
+      if (ok || unknown) refs.set(ref, out);
+      else refs.delete(ref); // a clear rejection: the caller may fix the input and retry with the same ref
+    }
     return ok ? text(out) : { isError: true, content: [{ type: 'text', text: JSON.stringify(out, null, 2) }] };
   }
 
   const SEND_INPUT = {
-    mobiles: { type: 'array', items: 'string', required: true, description: 'Phone numbers in international format, for example 965XXXXXXXX' },
+    mobile: { type: 'string', required: true, description: 'One phone number in international format, for example 965XXXXXXXX' },
     message: { type: 'string', required: true, description: 'SMS text, Arabic or English' },
   };
-  const REF_INPUT = { client_ref: { type: 'string', description: 'Optional id for this send; a repeated id returns the first result and sends nothing' } };
+  const REF_INPUT = {
+    client_ref: {
+      type: 'string',
+      description: 'Id for this send, for example an order number. Give one on every send and reuse the SAME id when you retry: ' +
+        'a repeated id returns the first result and sends nothing, also after a timeout or network error. ' +
+        'At most 128 characters; the last 5000 ids are remembered until the server restarts.',
+    },
+  };
 
   return {
     preview_sms: {
       title: 'Preview SMS',
       description:
-        'Checks and normalizes the phone numbers, cleans the message, and counts SMS parts and credits. Sends nothing ' +
+        'Checks and normalizes one phone number, cleans the message, and counts SMS parts and credits. Sends nothing ' +
         'and makes no network call. Shows the Sender ID that sending uses.',
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       input: { ...SEND_INPUT },
-      async handler({ mobiles, message }) {
-        const p = prepare(mobiles, message);
+      async handler({ mobile, message }) {
+        const p = prepare(mobile, message);
         if (p.error) return fail(p.error);
         return text({ ...summaryOf(p, 'preview'), sent: false });
       },
@@ -230,7 +260,7 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     send_test_sms: {
       title: 'Send test SMS',
       description:
-        'Sends the SMS through kwtSMS in test mode (test=1): it is not delivered to any phone. Its credits are held ' +
+        'Sends the SMS to one phone number through kwtSMS in test mode (test=1): it is not delivered. Its credits are held ' +
         'until the message is deleted from the Sending Queue in the kwtSMS account. Hourly and daily limits apply.',
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       input: { ...SEND_INPUT, ...REF_INPUT },
@@ -242,7 +272,7 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     send_sms: {
       title: 'Send SMS',
       description:
-        'Sends the SMS through kwtSMS to real phones and charges credits. Works only when the account owner switched ' +
+        'Sends the SMS to one phone number through kwtSMS and charges credits. Works only when the account owner switched ' +
         'live sending on (KWTSMS_MCP_ALLOW_LIVE) and requires confirm: true. The Sender ID is the one the owner set. ' +
         'Hourly and daily limits apply.',
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
@@ -254,7 +284,7 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
       },
       async handler({ mode, confirm = false, ...args }) {
         if (mode === 'preview') {
-          const p = prepare(args.mobiles, args.message);
+          const p = prepare(args.mobile, args.message);
           if (p.error) return fail(p.error);
           return text({ ...summaryOf(p, 'preview'), sent: false, note: NOTE_OLD });
         }
@@ -271,7 +301,7 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     get_balance: {
       title: 'Get balance',
       description: 'Returns the credit balance of the kwtSMS account.',
-      // 2026-12-06 12:41 +03: bounded private account read: openWorldHint false, destructiveHint false (OpenAI app guidelines: 'A tool confined to a bounded private account ... may use false'; MCP: closed domain). #2166 c28108
+      // Bounded private account read: openWorldHint false, destructiveHint false.
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       input: {},
       async handler() {
@@ -283,7 +313,7 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     list_sender_ids: {
       title: 'List sender IDs',
       description: 'Lists the Sender IDs registered on the kwtSMS account and shows which one this server sends with.',
-      // 2026-12-06 12:41 +03: bounded private account read: openWorldHint false, destructiveHint false (OpenAI app guidelines: 'A tool confined to a bounded private account ... may use false'; MCP: closed domain). #2166 c28108
+      // Bounded private account read: openWorldHint false, destructiveHint false.
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       input: {},
       async handler() {
@@ -295,7 +325,7 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     check_coverage: {
       title: 'Check coverage',
       description: 'Lists the country codes the kwtSMS account can send to, and the ones the account owner allows for this server.',
-      // 2026-12-06 12:41 +03: bounded private account read: openWorldHint false, destructiveHint false (OpenAI app guidelines: 'A tool confined to a bounded private account ... may use false'; MCP: closed domain). #2166 c28108
+      // Bounded private account read: openWorldHint false, destructiveHint false.
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       input: {},
       async handler() {
@@ -307,17 +337,17 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     },
 
     validate_numbers: {
-      title: 'Validate numbers',
-      description: 'Checks phone numbers with the kwtSMS API and returns them as valid, invalid or not covered. Sends nothing.',
-      // 2026-12-06 12:41 +03: bounded private account read: openWorldHint false, destructiveHint false (OpenAI app guidelines: 'A tool confined to a bounded private account ... may use false'; MCP: closed domain). #2166 c28108
+      title: 'Validate a number',
+      description: 'Checks one phone number with the kwtSMS API and returns it as valid, invalid or not covered. Sends nothing.',
+      // Bounded private account read: openWorldHint false, destructiveHint false.
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-      input: { mobiles: { type: 'array', items: 'string', required: true, description: 'Phone numbers' } },
-      async handler({ mobiles }) {
-        if (!Array.isArray(mobiles) || mobiles.length === 0) return fail('Give at least one phone number.');
-        if (mobiles.length > 200) return fail('At most 200 numbers per call.');
-        const r = await client.validate(mobiles.map(String));
+      input: { mobile: { type: 'string', required: true, description: 'One phone number in international format' } },
+      async handler({ mobile }) {
+        const raw = typeof mobile === 'number' ? String(mobile) : mobile;
+        if (typeof raw !== 'string' || !raw.trim()) return fail('Give one phone number.');
+        const r = await client.validate([raw]);
         const m = (list) => (Array.isArray(list) ? list.map((n) => mask(String(n))) : list);
-        // 2026-11-09 15:35 +03: an API failure is an error result (review criteria: actionable errors)
+        // An API failure is an error result (actionable errors).
         if (r?.error || r?.result === 'ERROR') return fail(`Could not validate: ${[r?.code, r?.description || r?.error].filter(Boolean).join(': ')}`);
         return text({ ok: m(r.ok), er: m(r.er), nr: m(r.nr), rejected: r.rejected });
       },
@@ -326,14 +356,14 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     get_message_status: {
       title: 'Get message status',
       description: 'Returns the status of a sent message by its msg_id. Kuwait numbers have a send status, not a delivery report.',
-      // 2026-12-06 12:41 +03: bounded private account read: openWorldHint false, destructiveHint false (OpenAI app guidelines: 'A tool confined to a bounded private account ... may use false'; MCP: closed domain). #2166 c28108
+      // Bounded private account read: openWorldHint false, destructiveHint false.
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       input: { msg_id: { type: 'string', required: true, description: 'msg_id returned by send_sms or send_test_sms' } },
       async handler({ msg_id: id }) {
         if (!/^[A-Za-z0-9_-]{6,64}$/.test(String(id || ''))) return fail('msg_id looks wrong.');
         const r = await client.status(String(id));
         if (r?.result === 'OK') return text(r);
-        // 2026-12-01 07:52 +03: ERR030 on a test send is expected (test messages stay in the queue); say so, #1960
+        // ERR030 on a test send is expected (test messages stay in the queue); say so.
         const hint = r?.code === 'ERR030'
           ? ' If this message was sent in test mode, this is expected: test messages stay in the queue and are never delivered. Delete it from the queue in your kwtSMS account to get the credits back.'
           : '';

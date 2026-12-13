@@ -1,9 +1,6 @@
 #!/usr/bin/env node
 /**
  * FILE:      src/stdio.js
- * CREATED:   2026-11-08 17:05 +03
- * TASK:      new-int-w1-mcp
- * AUTHOR:    M Alhassoun
  * WHAT:      `kwtsms-mcp` command: runs the kwtSMS MCP server over stdio for Claude Desktop, Claude Code, Cursor and
  *            any MCP client. Settings come only from environment variables (see README).
  * WHY:       AI assistants start local MCP servers as a process and talk JSON-RPC over stdin/stdout.
@@ -22,7 +19,6 @@ Environment:
   KWTSMS_USERNAME, KWTSMS_PASSWORD   kwtSMS API username and password (required; use an API user, not your login)
   KWTSMS_SENDER_ID                   sender ID used for every send (default KWT-SMS, for testing only)
   KWTSMS_MCP_ALLOW_LIVE=1 (or true)  allow send_sms (real delivery); without it only preview_sms and send_test_sms work
-  KWTSMS_MCP_MAX_NUMBERS             numbers per call (default 10)
   KWTSMS_MCP_MAX_PER_HOUR            numbers per hour (default 50)
   KWTSMS_MCP_MAX_CREDITS_PER_DAY     credits per day (default 100)
   KWTSMS_MCP_ALLOWED_PREFIXES        comma list of allowed country codes (default 965)
@@ -46,7 +42,7 @@ if (!config.username || !config.password) {
   process.exit(1);
 }
 const options = { senderId: config.senderId, logFile: process.env.KWTSMS_LOG_FILE || '', appName: `kwtsms-mcp/${VERSION}` };
-// 2026-11-09 12:23 +03: both clients share one rate guard state through a single guarded dispatcher (#1165)
+// Both clients share one rate guard state through a single guarded dispatcher.
 const testRaw = new KwtSMS(config.username, config.password, { ...options, testMode: true });
 const liveRaw = config.allowLive ? new KwtSMS(config.username, config.password, { ...options, testMode: false }) : null;
 const guard = guardClient({
