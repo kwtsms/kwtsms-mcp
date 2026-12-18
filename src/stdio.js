@@ -18,7 +18,8 @@ const HELP = `kwtsms-mcp ${VERSION}: kwtSMS SMS gateway as an MCP server (stdio)
 Environment:
   KWTSMS_USERNAME, KWTSMS_PASSWORD   kwtSMS API username and password (required; use an API user, not your login)
   KWTSMS_SENDER_ID                   sender ID used for every send (default KWT-SMS, for testing only)
-  KWTSMS_MCP_ALLOW_LIVE=1 (or true)  allow send_sms (real delivery); without it only preview_sms and send_test_sms work
+  KWTSMS_MCP_ALLOW_LIVE=1 (or true)  allow send_sms (real delivery); without it only preview_sms and send_test_sms work.
+                                     Apps that show forms ask you to approve each send_sms first (2 minutes to answer).
   KWTSMS_MCP_MAX_PER_HOUR            numbers per hour (default 50)
   KWTSMS_MCP_MAX_CREDITS_PER_DAY     credits per day (default 100)
   KWTSMS_MCP_ALLOWED_PREFIXES        comma list of allowed country codes (default 965)
@@ -54,5 +55,6 @@ const client = { ...['verify', 'senderids', 'coverage', 'validate', 'status'].re
   send: (m, msg, s) => guard.send(m, msg, s, false) };
 const liveClient = liveRaw ? { send: (m, msg, s) => guard.send(m, msg, s, true) } : null;
 
-const server = buildServer({ client, liveClient, config });
+// The person approves each live send in a form when the app supports it.
+const server = buildServer({ client, liveClient, config, confirmForm: true });
 await server.connect(new StdioServerTransport());

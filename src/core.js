@@ -175,7 +175,7 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     };
   }
 
-  async function doSend(kind, { mobile, message, client_ref: ref }, extraNote) {
+  async function doSend(kind, { mobile, message, client_ref: ref }, extraNote, confirmLive = null) {
     if (ref && String(ref).length > 128) return fail('client_ref is too long (at most 128 characters). Nothing was sent.');
     if (ref && refs.has(ref)) {
       const earlier = refs.get(ref);
@@ -193,6 +193,15 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     if (ref) {
       refs.set(ref, PENDING);
       if (refs.size > MAX_REFS) refs.delete(refs.keys().next().value);
+    }
+    // The person approves exactly what is sent (server-cleaned text, normalized number); the ref stays held meanwhile.
+    if (confirmLive) {
+      const c = await confirmLive({ to: p.valid[0], sender: config.senderId, parts: p.seg.parts, credits: p.credits, message: p.cleaned });
+      const late = c?.ok ? capsBlock(p.valid.length, p.credits) : null; // other sends may have used the caps while the form was open
+      if ((c && !c.ok) || late) {
+        if (ref) refs.delete(ref);
+        return fail(late || c.message);
+      }
     }
     let r;
     try {
@@ -273,7 +282,8 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
       title: 'Send SMS',
       description:
         'Sends the SMS to one phone number through kwtSMS and charges credits. Works only when the account owner switched ' +
-        'live sending on (KWTSMS_MCP_ALLOW_LIVE) and requires confirm: true. The Sender ID is the one the owner set. ' +
+        'live sending on (KWTSMS_MCP_ALLOW_LIVE) and requires confirm: true. In apps that show forms, the person also ' +
+        'approves each send in a form first. The Sender ID is the one the owner set. ' +
         'Hourly and daily limits apply.',
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       input: {
@@ -282,7 +292,7 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
         ...REF_INPUT,
         mode: { type: 'string', enum: ['preview', 'test', 'live'], description: 'Deprecated (0.1.x): preview and test map to preview_sms and send_test_sms' },
       },
-      async handler({ mode, confirm = false, ...args }) {
+      async handler({ mode, confirm = false, ...args }, { confirmLive = null } = {}) {
         if (mode === 'preview') {
           const p = prepare(args.mobile, args.message);
           if (p.error) return fail(p.error);
@@ -294,7 +304,7 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
           return fail('Live sending is switched off by the account owner (KWTSMS_MCP_ALLOW_LIVE). send_test_sms sends without delivering.');
         }
         if (confirm !== true) return fail('Not sent: send_sms requires confirm: true.');
-        return doSend('live', args);
+        return doSend('live', args, undefined, confirmLive);
       },
     },
 
