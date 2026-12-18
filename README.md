@@ -159,6 +159,9 @@ An AI model can be tricked by a web page or an email it reads. The server, not t
   delete it from the Sending Queue in your kwtSMS account.
 - **Live sending** (`send_sms`) works only when you set `KWTSMS_MCP_ALLOW_LIVE=1`. It is marked as an action that
   changes things, so your AI tool asks you before each real send.
+- **You approve each live send** in apps that show forms (MCP elicitation): the server shows the number, Sender ID,
+  parts and credits, and sends only after you tick "Yes, send now". No answer in 2 minutes means not sent. In apps
+  without forms, the model's `confirm: true` and your AI tool's own approval prompt are the checks.
 - **Limits**: one number per call, 50 numbers an hour, 100 credits a day, Kuwait numbers only (change them in
   [Settings](#settings)).
 - **Your Sender ID** is fixed in your settings; the model cannot choose another one.
@@ -195,7 +198,8 @@ or live mode, as you allowed.
 البداية: افتح حساباً مجانياً على https://www.kwtsms.com/cportal/signup/?utm_source=mcp&utm_medium=readme&utm_campaign=integrations ثم انسخ اسم المستخدم وكلمة المرور من صفحة
 تفاصيل البوابة في حسابك. الأرقام تُصحح تلقائياً (الأرقام العربية، 00، +، المسافات) وتُحذف المكررة. الوضع الافتراضي
 معاينة فقط دون إرسال. الإرسال التجريبي لا يصل إلى الهاتف، وتبقى نقاطه محجوزة حتى تحذفه من طابور الارسال. الإرسال
-الفعلي لا يعمل إلا إذا فعّله صاحب الحساب بالإعداد `KWTSMS_MCP_ALLOW_LIVE=1`.
+الفعلي لا يعمل إلا إذا فعّله صاحب الحساب بالإعداد `KWTSMS_MCP_ALLOW_LIVE=1`، وفي التطبيقات التي تعرض النماذج
+يطلب الخادم موافقتك على كل رسالة قبل إرسالها.
 
 ## FAQ
 

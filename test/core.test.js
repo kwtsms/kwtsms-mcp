@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { createTools, segments, configFromEnv, guardClient, MIN_GAP_MS } from '../src/core.js';
 import { buildServer } from '../src/server.js';
 import { VERSION } from '../src/version.js';
@@ -391,5 +392,118 @@ describe('exact credits', () => {
     const b = body(await t.send_test_sms.handler({ mobile: NUM, message: 'Hi' }));
     assert.equal(b.credits_charged, 3);
     assert.equal(b.balance_after, 44);
+  });
+});
+
+// The person approves each live send in a form when the app supports it (MCP elicitation, form mode).
+describe('confirm form', () => {
+  const live = () => {
+    const client = fakeClient(); const liveC = fakeClient();
+    return { liveC, t: createTools({ client, liveClient: liveC, config: cfg({ allowLive: true }) }) };
+  };
+  const args = { mobile: NUM, message: 'Hi', confirm: true };
+
+  it('declined form: nothing sent, the ref is free again', async () => {
+    const { liveC, t } = live();
+    let seen;
+    const no = async (s) => { seen = s; return { ok: false, message: 'Not sent: you did not confirm.' }; };
+    const r = await t.send_sms.handler({ ...args, client_ref: 'o1' }, { confirmLive: no });
+    assert.equal(r.isError, true);
+    assert.equal(liveC.calls.length, 0);
+    assert.deepEqual(seen, { to: NUM, sender: 'MyShop', parts: 1, credits: 1, message: 'Hi' });
+    const ok = await t.send_sms.handler({ ...args, client_ref: 'o1' }, { confirmLive: async () => ({ ok: true }) });
+    assert.equal(body(ok).sent, true);
+    assert.equal(liveC.calls.length, 1);
+  });
+
+  it('no form support (null): confirm: true alone sends, once', async () => {
+    const { liveC, t } = live();
+    assert.equal(body(await t.send_sms.handler(args, { confirmLive: async () => null })).sent, true);
+    assert.equal(liveC.calls.length, 1);
+  });
+
+  it('no confirm: true: no form is shown and nothing is sent', async () => {
+    const { liveC, t } = live();
+    let asked = 0;
+    const r = await t.send_sms.handler({ mobile: NUM, message: 'Hi' }, { confirmLive: async () => { asked++; return { ok: true }; } });
+    assert.equal(r.isError, true);
+    assert.equal(asked, 0);
+    assert.equal(liveC.calls.length, 0);
+  });
+
+  it('same client_ref while the form is open: one form, one send', async () => {
+    const { liveC, t } = live();
+    let asked = 0; let release;
+    const slow = () => { asked++; return new Promise((res) => { release = () => res({ ok: true }); }); };
+    const first = t.send_sms.handler({ ...args, client_ref: 'o2' }, { confirmLive: slow });
+    await new Promise((r) => setImmediate(r));
+    const second = await t.send_sms.handler({ ...args, client_ref: 'o2' }, { confirmLive: slow });
+    assert.equal(second.isError, true);
+    release();
+    assert.equal(body(await first).sent, true);
+    assert.equal(asked, 1);
+    assert.equal(liveC.calls.length, 1);
+  });
+
+  it('caps used up while the form was open: not sent', async () => {
+    const client = fakeClient(); const liveC = fakeClient();
+    const t = createTools({ client, liveClient: liveC, config: cfg({ allowLive: true, maxSendsPerHour: 1 }) });
+    let release;
+    const slow = () => new Promise((res) => { release = () => res({ ok: true }); });
+    const first = t.send_sms.handler(args, { confirmLive: slow });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(body(await t.send_test_sms.handler({ mobile: NUM2, message: 'Hi' })).sent, true);
+    release();
+    const r = await first;
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /Hourly limit/);
+    assert.equal(liveC.calls.length, 0);
+  });
+
+  async function roundTrip({ caps, answer, timeoutMs = 2000 }) {
+    const liveC = fakeClient();
+    const server = buildServer({ client: fakeClient(), liveClient: liveC, config: cfg({ allowLive: true }), confirmForm: true, confirmTimeoutMs: timeoutMs });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: 'test', version: '1' }, { capabilities: caps });
+    const forms = [];
+    if (answer) c.setRequestHandler(ElicitRequestSchema, async (req) => { forms.push(req.params); return answer(req); });
+    await Promise.all([server.connect(a), c.connect(b)]);
+    const r = await c.callTool({ name: 'send_sms', arguments: args });
+    await c.close();
+    return { r, forms, liveC };
+  }
+
+  it('MCP: app with forms ({}), person says yes: one send', async () => {
+    const { r, forms, liveC } = await roundTrip({ caps: { elicitation: {} }, answer: async () => ({ action: 'accept', content: { send: true } }) });
+    assert.equal(JSON.parse(r.content[0].text).sent, true);
+    assert.equal(forms.length, 1);
+    assert.match(forms[0].message, /To: 96550000001/);
+    assert.match(forms[0].message, /Sender ID: MyShop/);
+    assert.equal(liveC.calls.length, 1);
+  });
+
+  it('MCP: person declines or says no: nothing sent', async () => {
+    for (const answer of [async () => ({ action: 'decline' }), async () => ({ action: 'cancel' }), async () => ({ action: 'accept', content: { send: false } })]) {
+      const { r, liveC } = await roundTrip({ caps: { elicitation: { form: {} } }, answer });
+      assert.equal(r.isError, true);
+      assert.match(r.content[0].text, /Nothing was sent/);
+      assert.equal(liveC.calls.length, 0);
+    }
+  });
+
+  it('MCP: no answer in time: nothing sent', async () => {
+    const { r, liveC } = await roundTrip({ caps: { elicitation: { form: {} } }, answer: () => new Promise(() => {}), timeoutMs: 200 });
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /no answer/);
+    assert.equal(liveC.calls.length, 0);
+  });
+
+  it('MCP: app without forms (or URL forms only): confirm: true sends, no form', async () => {
+    for (const caps of [{}, { elicitation: { url: {} } }]) {
+      const { r, forms, liveC } = await roundTrip({ caps, answer: null });
+      assert.equal(JSON.parse(r.content[0].text).sent, true);
+      assert.equal(forms.length, 0);
+      assert.equal(liveC.calls.length, 1);
+    }
   });
 });

@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- In apps that show forms (MCP elicitation), you approve each live send yourself: the form shows the number,
+  Sender ID, parts and credits. Decline or no answer in 2 minutes means nothing is sent.
+
 ## [0.4.0] - 2026-12-14
 
 ### Changed
