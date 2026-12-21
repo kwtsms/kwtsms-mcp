@@ -63,8 +63,9 @@ send an SMS with these tools in the right order. It covers the phone number form
 as 965XXXXXXXX), Arabic and Unicode message length (70 and 67 characters per part, against 160 and 153), your Sender
 ID, and never sending a live SMS without your OK.
 
-- **Claude and Claude Code** load it automatically from the server (Claude Code 2.1.331 or newer). On Team and
-  Enterprise plans an owner may need to allow skills for the organization.
+- **Apps that support MCP skills** load it automatically from the server (see the
+  [MCP client matrix](https://modelcontextprotocol.io/extensions/client-matrix)). On team plans an owner may need to
+  allow skills for the organization.
 - **Other apps** ignore it and use the tools as before. Nothing else changes.
 
 ## Get started in 3 steps
@@ -79,8 +80,8 @@ Your first sends run in test mode: they are not delivered, and nothing reaches a
 ## Requirements
 
 - A kwtSMS account (free test account, no papers): https://www.kwtsms.com/cportal/signup/?utm_source=mcp&utm_medium=readme&utm_campaign=integrations
-- Node.js 20 or newer (not needed for the Claude Desktop extension, which runs on the Node.js built into Claude
-  Desktop)
+- Node.js 20 or newer (not needed for the desktop extension, kwtsms-mcp.mcpb, which runs on the Node.js built
+  into the desktop app)
 - Any MCP client: Claude Desktop, Claude Code, Cursor, VS Code and others
 
 ## Installation

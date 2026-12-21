@@ -3,7 +3,7 @@
 ## [0.5.0]
 
 ### Added
-- A skill, `send-sms-with-kwtsms`, for Claude and Claude Code: how to preview, test and send an SMS with these
+- A skill, `send-sms-with-kwtsms`, for apps that load MCP skills: how to preview, test and send an SMS with these
   tools, the phone number format, Arabic and Unicode message length, Sender ID, and never sending live without your OK.
 - The server also speaks the newest MCP protocol revision (2026-07-28) and still answers older revisions.
 - In apps that show forms (MCP elicitation), you approve each live send yourself: the form shows the number,
