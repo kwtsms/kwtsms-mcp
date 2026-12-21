@@ -1,10 +1,16 @@
 # Changelog
 
-## [Unreleased]
+## [0.5.0]
 
 ### Added
+- A skill, `send-sms-with-kwtsms`, for Claude and Claude Code: how to preview, test and send an SMS with these
+  tools, the phone number format, Arabic and Unicode message length, Sender ID, and never sending live without your OK.
+- The server also speaks the newest MCP protocol revision (2026-07-28) and still answers older revisions.
 - In apps that show forms (MCP elicitation), you approve each live send yourself: the form shows the number,
   Sender ID, parts and credits. Decline or no answer in 2 minutes means nothing is sent.
+
+### Changed
+- Needs Node.js 20 or newer (Node.js 18 is no longer supported).
 
 ## [0.4.0] - 2026-12-14
 

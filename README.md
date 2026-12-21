@@ -56,6 +56,17 @@ free API testing and credits that do not expire.
 | `validate_numbers` | Checks a number without sending |
 | `get_message_status` | Status of a sent message |
 
+## Skill
+
+The server ships one skill, `send-sms-with-kwtsms`: a short guide that teaches the assistant to preview, test and
+send an SMS with these tools in the right order. It covers the phone number format (digits with country code, such
+as 965XXXXXXXX), Arabic and Unicode message length (70 and 67 characters per part, against 160 and 153), your Sender
+ID, and never sending a live SMS without your OK.
+
+- **Claude and Claude Code** load it automatically from the server (Claude Code 2.1.331 or newer). On Team and
+  Enterprise plans an owner may need to allow skills for the organization.
+- **Other apps** ignore it and use the tools as before. Nothing else changes.
+
 ## Get started in 3 steps
 
 1. **Open a free account** at https://www.kwtsms.com/cportal/signup/?utm_source=mcp&utm_medium=readme&utm_campaign=integrations (free test account, no papers).
@@ -68,7 +79,7 @@ Your first sends run in test mode: they are not delivered, and nothing reaches a
 ## Requirements
 
 - A kwtSMS account (free test account, no papers): https://www.kwtsms.com/cportal/signup/?utm_source=mcp&utm_medium=readme&utm_campaign=integrations
-- Node.js 18 or newer (not needed for the Claude Desktop extension, which runs on the Node.js built into Claude
+- Node.js 20 or newer (not needed for the Claude Desktop extension, which runs on the Node.js built into Claude
   Desktop)
 - Any MCP client: Claude Desktop, Claude Code, Cursor, VS Code and others
 
