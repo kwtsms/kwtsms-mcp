@@ -12,11 +12,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createTools, segments, configFromEnv, guardClient, MIN_GAP_MS } from '../src/core.js';
-import { buildServer } from '../src/server.js';
+import { SkillsClient } from '@modelcontextprotocol/client/ext/skills';
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
+import { buildServer, loadKwtSkills } from '../src/server.js';
 import { VERSION } from '../src/version.js';
 
 const NUM = '96550000001'; // fake Kuwait-format numbers, never sent anywhere
@@ -466,7 +466,7 @@ describe('confirm form', () => {
     const [a, b] = InMemoryTransport.createLinkedPair();
     const c = new Client({ name: 'test', version: '1' }, { capabilities: caps });
     const forms = [];
-    if (answer) c.setRequestHandler(ElicitRequestSchema, async (req) => { forms.push(req.params); return answer(req); });
+    if (answer) c.setRequestHandler('elicitation/create', async (req) => { forms.push(req.params); return answer(req); });
     await Promise.all([server.connect(a), c.connect(b)]);
     const r = await c.callTool({ name: 'send_sms', arguments: args });
     await c.close();
@@ -505,5 +505,85 @@ describe('confirm form', () => {
       assert.equal(forms.length, 0);
       assert.equal(liveC.calls.length, 1);
     }
+  });
+});
+
+// Protocol 2026-07-28 (the form comes back with the call, the app answers and calls again) and the bundled skill.
+describe('protocol 2026-07-28', () => {
+  async function modern({ caps, answer, skills }) {
+    const liveC = fakeClient();
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const handle = serveStdio(() => buildServer({ client: fakeClient(), liveClient: liveC, config: cfg({ allowLive: true }), confirmForm: true, skills }), { transport: a });
+    const c = new Client({ name: 'test', version: '1' }, { capabilities: caps, versionNegotiation: { mode: { pin: '2026-07-28' } } });
+    const forms = [];
+    if (answer) c.setRequestHandler('elicitation/create', async (req) => { forms.push(req.params); return answer(req); });
+    await c.connect(b);
+    return { c, liveC, forms, close: async () => { await c.close(); await handle.close(); } };
+  }
+  const args = { mobile: NUM, message: 'Hi', confirm: true };
+
+  it('person says yes: the form shows the send, one send', async () => {
+    const { c, liveC, forms, close } = await modern({ caps: { elicitation: { form: {} } }, answer: async () => ({ action: 'accept', content: { send: true } }) });
+    assert.equal(c.getNegotiatedProtocolVersion(), '2026-07-28');
+    const r = await c.callTool({ name: 'send_sms', arguments: args });
+    assert.equal(JSON.parse(r.content[0].text).sent, true);
+    assert.equal(forms.length, 1);
+    assert.match(forms[0].message, /To: 96550000001/);
+    assert.equal(liveC.calls.length, 1);
+    await close();
+  });
+
+  it('person declines, cancels or says no: nothing sent', async () => {
+    for (const answer of [async () => ({ action: 'decline' }), async () => ({ action: 'cancel' }), async () => ({ action: 'accept', content: { send: false } })]) {
+      const { c, liveC, close } = await modern({ caps: { elicitation: { form: {} } }, answer });
+      const r = await c.callTool({ name: 'send_sms', arguments: args });
+      assert.equal(r.isError, true);
+      assert.match(r.content[0].text, /Nothing was sent/);
+      assert.equal(liveC.calls.length, 0);
+      await close();
+    }
+  });
+
+  it('app without forms: confirm: true sends, no form; without confirm nothing is sent', async () => {
+    const { c, liveC, forms, close } = await modern({ caps: {}, answer: null });
+    const r = await c.callTool({ name: 'send_sms', arguments: args });
+    assert.equal(JSON.parse(r.content[0].text).sent, true);
+    assert.equal(forms.length, 0);
+    const r2 = await c.callTool({ name: 'send_sms', arguments: { mobile: NUM2, message: 'Hi' } });
+    assert.equal(r2.isError, true);
+    assert.equal(liveC.calls.length, 1);
+    await close();
+  });
+});
+
+describe('skill', () => {
+  it('lists send-sms-with-kwtsms and serves SKILL.md with the safety rules', async () => {
+    const skills = await loadKwtSkills();
+    const server = buildServer({ client: fakeClient(), config: cfg(), skills });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: 'test', version: '1' });
+    await Promise.all([server.connect(a), c.connect(b)]);
+    const sc = new SkillsClient(c);
+    assert.equal(sc.supported, true);
+    const { skills: list, invalid } = await sc.list();
+    assert.equal(invalid.length, 0);
+    assert.deepEqual(list.map((x) => x.frontmatter.name), ['send-sms-with-kwtsms']);
+    const { skill } = await sc.get(list[0].uri);
+    const file = await sc.read(skill);
+    assert.equal(file.verified, true);
+    assert.match(file.text, /Never call `send_sms` on your own/);
+    assert.match(file.text, /160/);
+    assert.match(file.text, /Sender ID/);
+    await c.close();
+  });
+
+  it('a server built without skills lists none and still serves the tools', async () => {
+    const server = buildServer({ client: fakeClient(), config: cfg() });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: 'test', version: '1' });
+    await Promise.all([server.connect(a), c.connect(b)]);
+    assert.equal(new SkillsClient(c).supported, false);
+    assert.equal((await c.listTools()).tools.length, 8);
+    await c.close();
   });
 });

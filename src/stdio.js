@@ -5,11 +5,11 @@
  *            any MCP client. Settings come only from environment variables (see README).
  * WHY:       AI assistants start local MCP servers as a process and talk JSON-RPC over stdin/stdout.
  * USAGE:     KWTSMS_USERNAME=... KWTSMS_PASSWORD=... npx -y kwtsms-mcp     |    kwtsms-mcp --help
- * DEPENDS:   kwtsms, @modelcontextprotocol/sdk.
+ * DEPENDS:   kwtsms, @modelcontextprotocol/server (v2).
  */
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { KwtSMS } from 'kwtsms';
-import { buildServer } from './server.js';
+import { buildServer, loadKwtSkills } from './server.js';
 import { configFromEnv, guardClient } from './core.js';
 import { VERSION } from './version.js';
 
@@ -56,5 +56,6 @@ const client = { ...['verify', 'senderids', 'coverage', 'validate', 'status'].re
 const liveClient = liveRaw ? { send: (m, msg, s) => guard.send(m, msg, s, true) } : null;
 
 // The person approves each live send in a form when the app supports it.
-const server = buildServer({ client, liveClient, config, confirmForm: true });
-await server.connect(new StdioServerTransport());
+// serveStdio answers both the current protocol (2026-07-28) and the older revisions (initialize).
+const skills = await loadKwtSkills();
+serveStdio(() => buildServer({ client, liveClient, config, confirmForm: true, skills }));

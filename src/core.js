@@ -197,6 +197,10 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     // The person approves exactly what is sent (server-cleaned text, normalized number); the ref stays held meanwhile.
     if (confirmLive) {
       const c = await confirmLive({ to: p.valid[0], sender: config.senderId, parts: p.seg.parts, credits: p.credits, message: p.cleaned });
+      if (c?.ask) { // the app answers a form first (protocol 2026-07-28) and calls again: nothing is held meanwhile
+        if (ref) refs.delete(ref);
+        return c.ask;
+      }
       const late = c?.ok ? capsBlock(p.valid.length, p.credits) : null; // other sends may have used the caps while the form was open
       if ((c && !c.ok) || late) {
         if (ref) refs.delete(ref);

@@ -3,10 +3,12 @@
  * WHAT:      Builds the MCP server: registers every tool from src/core.js with its input schema and annotations.
  * WHY:       Shared by the stdio entry (src/stdio.js) and a later Streamable HTTP entry.
  * USAGE:     const server = buildServer({ client, liveClient, config }); await server.connect(transport)
- * DEPENDS:   @modelcontextprotocol/sdk, zod.
+ * DEPENDS:   @modelcontextprotocol/server (v2), zod 4.
  */
 
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer, inputRequired, inputResponse, acceptedContent, CLIENT_CAPABILITIES_META_KEY } from '@modelcontextprotocol/server';
+import { loadSkills } from '@modelcontextprotocol/server/ext/skills/node';
+import { fileURLToPath } from 'node:url';
 
 // Public brand icon (same file as the kwtSMS plugin icon).
 export const ICON_URL = 'https://raw.githubusercontent.com/kwtsms/kwtsms-ai/main/plugins/kwtsms/assets/kwtsms-icon.png';
@@ -26,28 +28,41 @@ function toZod(input) {
     t = t.describe(spec.description || name);
     shape[name] = spec.required ? t : t.optional();
   }
-  return shape;
+  return z.object(shape); // SDK v2 wants a z.object, not a raw shape
 }
+
+const SEND_FORM = z.object({ send: z.boolean() });
 
 /**
  * Asks the person, not the model, to approve one live send in a form (MCP elicitation, form mode).
  * Returns null when the app cannot show forms (then confirm: true alone decides), { ok: true } to send,
- * or { ok: false, message } not to send. Decline, cancel, no answer and errors all mean not sent.
+ * { ok: false, message } not to send, or { ask } (protocol 2026-07-28: the call returns the form to the app,
+ * which answers and calls again). Decline, cancel, no answer and errors all mean not sent.
  */
-async function askToSend(lowServer, extra, s, timeout) {
-  if (!lowServer.getClientCapabilities()?.elicitation?.form) return null;
+async function askToSend(lowServer, ctx, s, timeout) {
+  const modern = ctx.mcpReq.envelope?.[CLIENT_CAPABILITIES_META_KEY];
+  const caps = modern || lowServer.getClientCapabilities();
+  if (!caps?.elicitation?.form) return null;
   const msg = s.message.length > 200 ? `${s.message.slice(0, 200)}...` : s.message;
   const notSent = 'Nothing was sent and no credits were used.';
+  const params = {
+    mode: 'form',
+    message: `Send this SMS?\nTo: ${s.to}\nSender ID: ${s.sender}\nParts: ${s.parts} (${s.credits} credit${s.credits === 1 ? '' : 's'})\nMessage: ${msg}`,
+    requestedSchema: {
+      type: 'object',
+      properties: { send: { type: 'boolean', title: 'Yes, send now', default: false } },
+      required: ['send'],
+    },
+  };
+  if (modern) {
+    // 2026-07-28: no mid-call request. Ask by returning the form; the answer comes with the repeated call.
+    const view = inputResponse(ctx.mcpReq.inputResponses, 'send');
+    if (view.kind === 'missing') return { ask: inputRequired({ inputRequests: { send: inputRequired.elicit(params) } }) };
+    if (acceptedContent(ctx.mcpReq.inputResponses, 'send', SEND_FORM)?.send === true) return { ok: true };
+    return { ok: false, message: `Not sent: you did not confirm. ${notSent}` };
+  }
   try {
-    const r = await lowServer.elicitInput({
-      mode: 'form',
-      message: `Send this SMS?\nTo: ${s.to}\nSender ID: ${s.sender}\nParts: ${s.parts} (${s.credits} credit${s.credits === 1 ? '' : 's'})\nMessage: ${msg}`,
-      requestedSchema: {
-        type: 'object',
-        properties: { send: { type: 'boolean', title: 'Yes, send now', default: false } },
-        required: ['send'],
-      },
-    }, { relatedRequestId: extra?.requestId, signal: extra?.signal, timeout });
+    const r = await ctx.mcpReq.elicitInput(params, { signal: ctx.mcpReq.signal, timeout });
     if (r.action === 'accept' && r.content?.send === true) return { ok: true };
     return { ok: false, message: `Not sent: you did not confirm. ${notSent}` };
   } catch (e) {
@@ -55,11 +70,16 @@ async function askToSend(lowServer, extra, s, timeout) {
   }
 }
 
+/** Loads the bundled skills (one folder per skill under skills/) once; pass the result to buildServer. */
+export function loadKwtSkills() {
+  return loadSkills(fileURLToPath(new URL('../skills', import.meta.url)));
+}
+
 /**
  * confirmForm: ask the person in a form before every live send when the app supports it (stdio entry).
  * Off by default: the hosted HTTP entry is not tested with forms yet.
  */
-export function buildServer({ client, liveClient, config, now, confirmForm = false, confirmTimeoutMs = 120000 }) {
+export function buildServer({ client, liveClient, config, now, confirmForm = false, confirmTimeoutMs = 120000, skills }) {
   // Brand icon, title and website in serverInfo (MCP 2025-11-25 icons), so clients that render
   // server icons show the kwtSMS logo.
   const server = new McpServer({
@@ -68,16 +88,16 @@ export function buildServer({ client, liveClient, config, now, confirmForm = fal
     version: VERSION,
     websiteUrl: 'https://www.kwtsms.com',
     icons: [{ src: ICON_URL, mimeType: 'image/png', sizes: ['192x192'] }],
-  });
+  }, skills ? { extensions: [skills] } : undefined);
   const tools = createTools({ client, liveClient, config, now });
   for (const [name, tool] of Object.entries(tools)) {
     server.registerTool(
       name,
       // Title also in annotations.title (connector directories ask for it).
       { title: tool.title, description: tool.description, inputSchema: toZod(tool.input), annotations: { title: tool.title, ...tool.annotations } },
-      async (args, extra) => {
+      async (args, ctx) => {
         try {
-          const confirmLive = confirmForm ? (s) => askToSend(server.server, extra, s, confirmTimeoutMs) : null;
+          const confirmLive = confirmForm ? (s) => askToSend(server.server, ctx, s, confirmTimeoutMs) : null;
           return await tool.handler(args || {}, { confirmLive });
         } catch (e) {
           // never echo request bodies: they carry the API password

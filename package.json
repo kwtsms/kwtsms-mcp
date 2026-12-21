@@ -1,6 +1,6 @@
 {
   "name": "kwtsms-mcp",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "kwtSMS SMS gateway (Kuwait) as an MCP server: AI assistants send SMS, check balance, sender IDs and coverage, with test mode and send limits by default.",
   "type": "module",
   "bin": {
@@ -9,13 +9,14 @@
   "main": "src/server.js",
   "files": [
     "src/",
+    "skills/",
     "README.md",
     "LICENSE",
     "CHANGELOG.md",
     "SECURITY.md"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "scripts": {
     "test": "node --test test/*.test.js"
@@ -39,8 +40,11 @@
   "license": "MIT",
   "author": "kwtSMS",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/server": "^2.6.0",
     "kwtsms": "^0.6.0",
-    "zod": "^4.0.0"
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0"
   }
 }
