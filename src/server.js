@@ -8,6 +8,7 @@
 
 import { McpServer, inputRequired, inputResponse, acceptedContent, CLIENT_CAPABILITIES_META_KEY } from '@modelcontextprotocol/server';
 import { loadSkills } from '@modelcontextprotocol/server/ext/skills/node';
+import { createHmac, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 // Public brand icon (same file as the kwtSMS plugin icon).
@@ -33,6 +34,13 @@ function toZod(input) {
 
 const SEND_FORM = z.object({ send: z.boolean() });
 
+// Ties a yes to the exact send the person saw: an app that calls again with other arguments is refused.
+const FORM_KEY = randomBytes(32);
+const formState = (s) => createHmac('sha256', FORM_KEY).update(JSON.stringify([s.to, s.sender, s.message])).digest('hex');
+
+/** The text as shown in the form: every line marked, no direction-control characters, so it cannot pass for form lines. */
+const quoted = (text) => text.replace(/[\u202A-\u202E\u2066-\u2069]/g, '').split(/\r\n|[\n\r\u2028\u2029]/).map((l) => `> ${l}`).join('\n');
+
 /**
  * Asks the person, not the model, to approve one live send in a form (MCP elicitation, form mode).
  * Returns null when the app cannot show forms (then confirm: true alone decides), { ok: true } to send,
@@ -42,11 +50,13 @@ const SEND_FORM = z.object({ send: z.boolean() });
 async function askToSend(lowServer, ctx, s, timeout) {
   const modern = ctx.mcpReq.envelope?.[CLIENT_CAPABILITIES_META_KEY];
   const caps = modern || lowServer.getClientCapabilities();
-  if (!caps?.elicitation?.form) return null;
+  const forms = caps?.elicitation;
+  // An empty object means form support in revisions before url mode.
+  if (!forms || (!forms.form && Object.keys(forms).length > 0)) return null;
   const notSent = 'Nothing was sent and no credits were used.';
   const params = {
     mode: 'form',
-    message: `Send this SMS?\nTo: ${s.to}\nSender ID: ${s.sender}\nParts: ${s.parts} (${s.credits} credit${s.credits === 1 ? '' : 's'})\nMessage: ${s.message}`,
+    message: `Send this SMS?\nTo: ${s.to}\nSender ID: ${s.sender}\nParts: ${s.parts} (${s.credits} credit${s.credits === 1 ? '' : 's'})\nMessage:\n${quoted(s.message)}`,
     requestedSchema: {
       type: 'object',
       properties: { send: { type: 'boolean', title: 'Yes, send now', default: false } },
@@ -56,7 +66,8 @@ async function askToSend(lowServer, ctx, s, timeout) {
   if (modern) {
     // 2026-07-28: no mid-call request. Ask by returning the form; the answer comes with the repeated call.
     const view = inputResponse(ctx.mcpReq.inputResponses, 'send');
-    if (view.kind === 'missing') return { ask: inputRequired({ inputRequests: { send: inputRequired.elicit(params) } }) };
+    if (view.kind === 'missing') return { ask: inputRequired({ inputRequests: { send: inputRequired.elicit(params) }, requestState: formState(s) }) };
+    if (ctx.mcpReq.requestState() !== formState(s)) return { ok: false, message: `Not sent: the number, Sender ID or text changed after the form was shown. ${notSent}` };
     if (acceptedContent(ctx.mcpReq.inputResponses, 'send', SEND_FORM)?.send === true) return { ok: true };
     return { ok: false, message: `Not sent: you did not confirm. ${notSent}` };
   }

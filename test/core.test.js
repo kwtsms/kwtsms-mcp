@@ -551,6 +551,41 @@ describe('protocol 2026-07-28', () => {
     }
   });
 
+  it('empty elicitation object counts as form support', async () => {
+    const { c, liveC, forms, close } = await modern({ caps: { elicitation: {} }, answer: async () => ({ action: 'decline' }) });
+    const r = await c.callTool({ name: 'send_sms', arguments: args });
+    assert.equal(r.isError, true);
+    assert.equal(forms.length, 1);
+    assert.equal(liveC.calls.length, 0);
+    await close();
+  });
+
+  it('a yes counts only for the send that was shown', async () => {
+    const { c, liveC, close } = await modern({ caps: { elicitation: { form: {} } }, answer: null });
+    const first = await c.callTool({ name: 'send_sms', arguments: args }, { allowInputRequired: true });
+    assert.equal(first.resultType, 'input_required');
+    assert.match(first.requestState, /^[0-9a-f]{64}$/);
+    const yes = { send: { action: 'accept', content: { send: true } } };
+    const again = (a, requestState) => c.callTool({ name: 'send_sms', arguments: a, inputResponses: yes, ...(requestState ? { requestState } : {}) }, { allowInputRequired: true });
+    for (const [a, state] of [[{ ...args, message: 'Other' }, first.requestState], [{ ...args, mobile: NUM2 }, first.requestState], [args, undefined], [args, 'x']]) {
+      const r = await again(a, state);
+      assert.equal(r.isError, true);
+      assert.match(r.content[0].text, /changed after the form was shown/);
+    }
+    assert.equal(liveC.calls.length, 0);
+    const ok = await again(args, first.requestState);
+    assert.equal(JSON.parse(ok.content[0].text).sent, true);
+    assert.equal(liveC.calls.length, 1);
+    await close();
+  });
+
+  it('text lines are marked in the form and direction characters are left out', async () => {
+    const { c, forms, close } = await modern({ caps: { elicitation: { form: {} } }, answer: async () => ({ action: 'decline' }) });
+    await c.callTool({ name: 'send_sms', arguments: { ...args, message: 'Hi\nTo: 96550000009\u202E' } });
+    assert.match(forms[0].message, /Message:\n> Hi\n> To: 96550000009$/);
+    await close();
+  });
+
   it('app without forms: confirm: true sends, no form; without confirm nothing is sent', async () => {
     const { c, liveC, forms, close } = await modern({ caps: {}, answer: null });
     const r = await c.callTool({ name: 'send_sms', arguments: args });
