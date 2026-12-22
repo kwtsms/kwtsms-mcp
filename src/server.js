@@ -37,17 +37,16 @@ const SEND_FORM = z.object({ send: z.boolean() });
  * Asks the person, not the model, to approve one live send in a form (MCP elicitation, form mode).
  * Returns null when the app cannot show forms (then confirm: true alone decides), { ok: true } to send,
  * { ok: false, message } not to send, or { ask } (protocol 2026-07-28: the call returns the form to the app,
- * which answers and calls again). Decline, cancel, no answer and errors all mean not sent.
+ * which answers and calls again). The form shows the whole text, never a cut one. Decline, cancel, no answer and errors all mean not sent.
  */
 async function askToSend(lowServer, ctx, s, timeout) {
   const modern = ctx.mcpReq.envelope?.[CLIENT_CAPABILITIES_META_KEY];
   const caps = modern || lowServer.getClientCapabilities();
   if (!caps?.elicitation?.form) return null;
-  const msg = s.message.length > 200 ? `${s.message.slice(0, 200)}...` : s.message;
   const notSent = 'Nothing was sent and no credits were used.';
   const params = {
     mode: 'form',
-    message: `Send this SMS?\nTo: ${s.to}\nSender ID: ${s.sender}\nParts: ${s.parts} (${s.credits} credit${s.credits === 1 ? '' : 's'})\nMessage: ${msg}`,
+    message: `Send this SMS?\nTo: ${s.to}\nSender ID: ${s.sender}\nParts: ${s.parts} (${s.credits} credit${s.credits === 1 ? '' : 's'})\nMessage: ${s.message}`,
     requestedSchema: {
       type: 'object',
       properties: { send: { type: 'boolean', title: 'Yes, send now', default: false } },

@@ -460,7 +460,7 @@ describe('confirm form', () => {
     assert.equal(liveC.calls.length, 0);
   });
 
-  async function roundTrip({ caps, answer, timeoutMs = 2000 }) {
+  async function roundTrip({ caps, answer, timeoutMs = 2000, message = args.message }) {
     const liveC = fakeClient();
     const server = buildServer({ client: fakeClient(), liveClient: liveC, config: cfg({ allowLive: true }), confirmForm: true, confirmTimeoutMs: timeoutMs });
     const [a, b] = InMemoryTransport.createLinkedPair();
@@ -468,7 +468,7 @@ describe('confirm form', () => {
     const forms = [];
     if (answer) c.setRequestHandler('elicitation/create', async (req) => { forms.push(req.params); return answer(req); });
     await Promise.all([server.connect(a), c.connect(b)]);
-    const r = await c.callTool({ name: 'send_sms', arguments: args });
+    const r = await c.callTool({ name: 'send_sms', arguments: { ...args, message } });
     await c.close();
     return { r, forms, liveC };
   }
@@ -480,6 +480,13 @@ describe('confirm form', () => {
     assert.match(forms[0].message, /To: 96550000001/);
     assert.match(forms[0].message, /Sender ID: MyShop/);
     assert.equal(liveC.calls.length, 1);
+  });
+
+  it('MCP: the form shows the whole text, also a long one', async () => {
+    const message = `${'Your order is ready. '.repeat(20)}LAST WORDS`;
+    const { forms, liveC } = await roundTrip({ caps: { elicitation: {} }, answer: async () => ({ action: 'decline' }), message });
+    assert.ok(forms[0].message.endsWith(message));
+    assert.equal(liveC.calls.length, 0);
   });
 
   it('MCP: person declines or says no: nothing sent', async () => {
