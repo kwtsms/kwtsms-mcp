@@ -20,9 +20,9 @@ Environment:
   KWTSMS_SENDER_ID                   sender ID used for every send (default KWT-SMS, for testing only)
   KWTSMS_MCP_ALLOW_LIVE=1 (or true)  allow send_sms (real delivery); without it only preview_sms and send_test_sms work.
                                      Apps that show forms ask you to approve each send_sms first (2 minutes to answer).
-  KWTSMS_MCP_MAX_PER_HOUR            numbers per hour (default 50)
-  KWTSMS_MCP_MAX_CREDITS_PER_DAY     credits per day (default 100)
-  KWTSMS_MCP_ALLOWED_PREFIXES        comma list of allowed country codes (default 965)
+  KWTSMS_MCP_MAX_PER_HOUR            most numbers per hour (default: no limit)
+  KWTSMS_MCP_MAX_CREDITS_PER_DAY     most credits per day (default: no limit)
+  KWTSMS_MCP_ALLOWED_PREFIXES        comma list of allowed country codes (default: every country your account covers)
   KWTSMS_LOG_FILE                    JSONL log of API calls, password masked (default: no log)
 
 Tools: preview_sms, send_test_sms, send_sms, get_balance, list_sender_ids, check_coverage, validate_numbers, get_message_status.
@@ -37,7 +37,13 @@ if (process.argv.includes('--version')) {
   process.exit(0);
 }
 
-const config = configFromEnv();
+let config;
+try {
+  config = configFromEnv();
+} catch (e) {
+  process.stderr.write(`kwtsms-mcp: ${e.message}\n`);
+  process.exit(1);
+}
 if (!config.username || !config.password) {
   process.stderr.write('kwtsms-mcp: set KWTSMS_USERNAME and KWTSMS_PASSWORD (see kwtsms-mcp --help)\n');
   process.exit(1);

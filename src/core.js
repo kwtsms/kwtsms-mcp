@@ -50,15 +50,26 @@ export function withPluginOptions(env) {
 
 export function configFromEnv(rawEnv = process.env) {
   const env = withPluginOptions(rawEnv);
-  const int = (v, d) => (Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : d);
+  // A limit that was set but cannot be read must not turn into "no limit".
+  const limit = (name) => {
+    const v = String(env[name] ?? '').trim();
+    if (!v) return Infinity;
+    if (!/^[1-9]\d*$/.test(v)) throw new Error(`${name} must be a whole number of 1 or more, or not set for no limit.`);
+    return Number(v);
+  };
+  const prefixes = String(env.KWTSMS_MCP_ALLOWED_PREFIXES ?? '').trim();
+  const allowedPrefixes = prefixes.split(',').map((s) => s.trim()).filter(Boolean);
+  if (prefixes && (!allowedPrefixes.length || !allowedPrefixes.every((s) => /^\d+$/.test(s)))) {
+    throw new Error('KWTSMS_MCP_ALLOWED_PREFIXES must be country codes, comma separated, for example 965,966.');
+  }
   return {
     username: env.KWTSMS_USERNAME || '',
     password: env.KWTSMS_PASSWORD || '',
     senderId: env.KWTSMS_SENDER_ID || 'KWT-SMS',
     allowLive: ['1', 'true'].includes(String(env.KWTSMS_MCP_ALLOW_LIVE || '').toLowerCase()), // 'true' comes from plugin settings
-    maxSendsPerHour: int(env.KWTSMS_MCP_MAX_PER_HOUR, 50),
-    maxCreditsPerDay: int(env.KWTSMS_MCP_MAX_CREDITS_PER_DAY, 100),
-    allowedPrefixes: (env.KWTSMS_MCP_ALLOWED_PREFIXES || '965').split(',').map((s) => s.trim()).filter(Boolean),
+    maxSendsPerHour: limit('KWTSMS_MCP_MAX_PER_HOUR'),
+    maxCreditsPerDay: limit('KWTSMS_MCP_MAX_CREDITS_PER_DAY'),
+    allowedPrefixes,
   };
 }
 
@@ -126,7 +137,7 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     const invalid = [];
     const [ok, err, normalized] = validatePhoneInput(raw);
     if (!ok) invalid.push({ input: raw, error: err });
-    else if (!config.allowedPrefixes.some((p) => normalized.startsWith(p))) {
+    else if (config.allowedPrefixes.length && !config.allowedPrefixes.some((p) => normalized.startsWith(p))) {
       invalid.push({ input: raw, error: `country not allowed (allowed: ${config.allowedPrefixes.join(', ')})` });
     } else valid.push(normalized);
     const cleaned = cleanMessage(String(message || ''));
@@ -220,6 +231,7 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
     // kwtSMS answered with an ERRxxx code: nothing was sent. Any other failure (timeout, network) may have sent it.
     const unknown = !ok && !/^ERR\d+$/.test(String(r?.code || ''));
     // An unknown outcome may have sent: it counts toward the hourly and daily caps too.
+    while (sentLog.length && now() - sentLog[0].at > 86400e3) sentLog.shift();
     if (ok || unknown) sentLog.push({ at: now(), numbers: p.valid.length, credits: ok ? Number(r['points-charged'] ?? p.credits) : p.credits });
     const note = [kind === 'test' ? NOTE_TEST : '', accountTest ? NOTE_ACCOUNT_TEST : '', unknown ? NOTE_UNKNOWN : '', extraNote || '']
       .filter(Boolean).join(' ') || undefined;
@@ -346,7 +358,7 @@ export function createTools({ client, liveClient = null, config, now = () => Dat
         const r = await client.coverage();
         if (r?.result !== 'OK') return fail(`${r?.code}: ${r?.description}`);
         const { result, ...rest } = r;
-        return text({ ...rest, allowed_by_owner: config.allowedPrefixes });
+        return text({ ...rest, allowed_by_owner: config.allowedPrefixes.length ? config.allowedPrefixes : 'all covered countries' });
       },
     },
 

@@ -113,7 +113,7 @@ describe('send_sms', () => {
 
   it('takes one number per call, enforces allowed prefixes and the hourly cap', async () => {
     const client = fakeClient();
-    const t = createTools({ client, config: cfg({ maxSendsPerHour: 2 }) });
+    const t = createTools({ client, config: cfg({ maxSendsPerHour: 2, allowedPrefixes: ['965'] }) });
     assert.equal((await t.send_sms.handler({ mobiles: [NUM, NUM2], message: 'x', mode: 'test' })).isError, true);
     assert.equal((await t.send_sms.handler({ mobile: [NUM, NUM2], message: 'x', mode: 'test' })).isError, true);
     const foreign = await t.send_sms.handler({ mobile: '971500000001', message: 'x', mode: 'test' });
@@ -368,6 +368,19 @@ describe('plugin option names', () => {
     assert.equal(c.username, 'u'); assert.equal(c.password, 'p'); assert.equal(c.allowLive, true);
     assert.deepEqual(c.allowedPrefixes, ['965', '966']);
     assert.equal(c.maxNumbersPerCall, undefined); // the old per-call setting is ignored
+  });
+  it('has no hourly, daily or country limit unless the owner sets one', async () => {
+    const c = configFromEnv({ KWTSMS_MCP_MAX_PER_HOUR: '' });
+    assert.equal(c.maxSendsPerHour, Infinity); assert.equal(c.maxCreditsPerDay, Infinity); assert.deepEqual(c.allowedPrefixes, []);
+    const client = fakeClient();
+    const t = createTools({ client, config: { ...c, username: 'u', password: 'p' } });
+    for (let i = 0; i < 60; i++) assert.notEqual((await t.send_sms.handler({ mobile: '971500000001', message: `x${i}`, mode: 'test' })).isError, true);
+    assert.equal(client.calls.length, 60);
+  });
+  it('refuses a limit it cannot read instead of dropping it', () => {
+    for (const v of ['fifty', '0', '-1', '1.5']) assert.throws(() => configFromEnv({ KWTSMS_MCP_MAX_PER_HOUR: v }), /KWTSMS_MCP_MAX_PER_HOUR/);
+    for (const v of [',', 'KW', '965;966']) assert.throws(() => configFromEnv({ KWTSMS_MCP_ALLOWED_PREFIXES: v }), /ALLOWED_PREFIXES/);
+    assert.equal(configFromEnv({ KWTSMS_MCP_MAX_CREDITS_PER_DAY: ' 100 ' }).maxCreditsPerDay, 100);
   });
   it('KWTSMS_* wins when both are set', () => {
     assert.equal(configFromEnv({ KWTSMS_USERNAME: 'a', CLAUDE_PLUGIN_OPTION_USERNAME: 'b' }).username, 'a');

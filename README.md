@@ -155,12 +155,12 @@ apply there. Test with your own number first.
 | `KWTSMS_USERNAME`, `KWTSMS_PASSWORD` | required | kwtSMS API username and password |
 | `KWTSMS_SENDER_ID` | `KWT-SMS` | Sender ID for every send (KWT-SMS is for testing only) |
 | `KWTSMS_MCP_ALLOW_LIVE` | off | `1` or `true` allows live sending |
-| `KWTSMS_MCP_MAX_PER_HOUR` | 50 | Numbers per hour |
-| `KWTSMS_MCP_MAX_CREDITS_PER_DAY` | 100 | Credits per day |
-| `KWTSMS_MCP_ALLOWED_PREFIXES` | `965` | Allowed country codes, comma separated |
+| `KWTSMS_MCP_MAX_PER_HOUR` | no limit | Most numbers per hour |
+| `KWTSMS_MCP_MAX_CREDITS_PER_DAY` | no limit | Most credits per day |
+| `KWTSMS_MCP_ALLOWED_PREFIXES` | all covered | Allowed country codes, comma separated, for example `965` for Kuwait only |
 | `KWTSMS_LOG_FILE` | off | Log file of API calls (password masked) |
 
-Sending to more numbers? Raise the hourly and daily limits above. Run `npx -y kwtsms-mcp --help` for the same list.
+Run `npx -y kwtsms-mcp --help` for the same list.
 
 ## Safety
 
@@ -174,8 +174,8 @@ An AI model can be tricked by a web page or an email it reads. The server, not t
 - **You approve each live send** in apps that show forms (MCP elicitation): the server shows the number, Sender ID,
   parts and credits, and sends only after you tick "Yes, send now". No answer in 2 minutes means not sent. In apps
   without forms, the model's `confirm: true` and your AI tool's own approval prompt are the checks.
-- **Limits**: one number per call, 50 numbers an hour, 100 credits a day, Kuwait numbers only (change them in
-  [Settings](#settings)).
+- **Limits**: one number per call, to the countries your account covers. You can also set your own hourly, daily and
+  country limits in [Settings](#settings); do this when an agent runs without you watching.
 - **Your Sender ID** is fixed in your settings; the model cannot choose another one.
 - **No double sends**: a repeated `client_ref` returns the first result, also when the first send ended in a timeout or network error. The last 5,000 ids (up to 128 characters each) are kept in memory until the server restarts.
 - **Protects your server's address**: repeated wrong-password calls from one address get that address blocked, so
@@ -225,7 +225,7 @@ your mobile number or account login.
 [Sender ID help](https://www.kwtsms.com/sender-id-help.html).
 
 **Can the AI send without me?** Not by default. Live sending must be switched on by you, every live send needs a
-confirmation, and the hourly and daily limits apply.
+confirmation, and any hourly and daily limits you set apply.
 
 **The API stopped answering after a wrong password.** Repeated wrong-password calls from one address get that
 address blocked. Fix the API username and password, then contact [kwtSMS support](https://www.kwtsms.com/support.html)
