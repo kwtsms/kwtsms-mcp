@@ -5,11 +5,11 @@
  *            any MCP client. Settings come only from environment variables (see README).
  * WHY:       AI assistants start local MCP servers as a process and talk JSON-RPC over stdin/stdout.
  * USAGE:     KWTSMS_USERNAME=... KWTSMS_PASSWORD=... npx -y kwtsms-mcp     |    kwtsms-mcp --help
- * DEPENDS:   kwtsms, @modelcontextprotocol/sdk.
+ * DEPENDS:   kwtsms, @modelcontextprotocol/server (v2).
  */
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { KwtSMS } from 'kwtsms';
-import { buildServer } from './server.js';
+import { buildServer, loadKwtSkills } from './server.js';
 import { configFromEnv, guardClient } from './core.js';
 import { VERSION } from './version.js';
 
@@ -20,9 +20,9 @@ Environment:
   KWTSMS_SENDER_ID                   sender ID used for every send (default KWT-SMS, for testing only)
   KWTSMS_MCP_ALLOW_LIVE=1 (or true)  allow send_sms (real delivery); without it only preview_sms and send_test_sms work.
                                      Apps that show forms ask you to approve each send_sms first (2 minutes to answer).
-  KWTSMS_MCP_MAX_PER_HOUR            numbers per hour (default 50)
-  KWTSMS_MCP_MAX_CREDITS_PER_DAY     credits per day (default 100)
-  KWTSMS_MCP_ALLOWED_PREFIXES        comma list of allowed country codes (default 965)
+  KWTSMS_MCP_MAX_PER_HOUR            most numbers per hour (default: no limit)
+  KWTSMS_MCP_MAX_CREDITS_PER_DAY     most credits per day (default: no limit)
+  KWTSMS_MCP_ALLOWED_PREFIXES        comma list of allowed country codes (default: every country your account covers)
   KWTSMS_LOG_FILE                    JSONL log of API calls, password masked (default: no log)
 
 Tools: preview_sms, send_test_sms, send_sms, get_balance, list_sender_ids, check_coverage, validate_numbers, get_message_status.
@@ -37,7 +37,13 @@ if (process.argv.includes('--version')) {
   process.exit(0);
 }
 
-const config = configFromEnv();
+let config;
+try {
+  config = configFromEnv();
+} catch (e) {
+  process.stderr.write(`kwtsms-mcp: ${e.message}\n`);
+  process.exit(1);
+}
 if (!config.username || !config.password) {
   process.stderr.write('kwtsms-mcp: set KWTSMS_USERNAME and KWTSMS_PASSWORD (see kwtsms-mcp --help)\n');
   process.exit(1);
@@ -56,5 +62,6 @@ const client = { ...['verify', 'senderids', 'coverage', 'validate', 'status'].re
 const liveClient = liveRaw ? { send: (m, msg, s) => guard.send(m, msg, s, true) } : null;
 
 // The person approves each live send in a form when the app supports it.
-const server = buildServer({ client, liveClient, config, confirmForm: true });
-await server.connect(new StdioServerTransport());
+// serveStdio answers both the current protocol (2026-07-28) and the older revisions (initialize).
+const skills = await loadKwtSkills();
+serveStdio(() => buildServer({ client, liveClient, config, confirmForm: true, skills }));

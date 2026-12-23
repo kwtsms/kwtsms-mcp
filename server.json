@@ -6,12 +6,12 @@
     "url": "https://github.com/kwtsms/kwtsms-mcp",
     "source": "github"
   },
-  "version": "0.4.0",
+  "version": "0.5.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "kwtsms-mcp",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "transport": {
         "type": "stdio"
       },
@@ -46,27 +46,24 @@
         },
         {
           "name": "KWTSMS_MCP_MAX_PER_HOUR",
-          "description": "Most numbers sent per hour (default 50)",
+          "description": "Most numbers sent per hour (default: no limit)",
           "isRequired": false,
           "format": "string",
-          "isSecret": false,
-          "default": "50"
+          "isSecret": false
         },
         {
           "name": "KWTSMS_MCP_MAX_CREDITS_PER_DAY",
-          "description": "Most credits used per day (default 100)",
+          "description": "Most credits used per day (default: no limit)",
           "isRequired": false,
           "format": "string",
-          "isSecret": false,
-          "default": "100"
+          "isSecret": false
         },
         {
           "name": "KWTSMS_MCP_ALLOWED_PREFIXES",
-          "description": "Country codes this server may send to, comma separated (default 965)",
+          "description": "Country codes this server may send to, comma separated (default: every country your account covers)",
           "isRequired": false,
           "format": "string",
-          "isSecret": false,
-          "default": "965"
+          "isSecret": false
         },
         {
           "name": "KWTSMS_LOG_FILE",

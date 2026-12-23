@@ -12,11 +12,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createTools, segments, configFromEnv, guardClient, MIN_GAP_MS } from '../src/core.js';
-import { buildServer } from '../src/server.js';
+import { SkillsClient } from '@modelcontextprotocol/client/ext/skills';
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
+import { buildServer, loadKwtSkills } from '../src/server.js';
 import { VERSION } from '../src/version.js';
 
 const NUM = '96550000001'; // fake Kuwait-format numbers, never sent anywhere
@@ -113,7 +113,7 @@ describe('send_sms', () => {
 
   it('takes one number per call, enforces allowed prefixes and the hourly cap', async () => {
     const client = fakeClient();
-    const t = createTools({ client, config: cfg({ maxSendsPerHour: 2 }) });
+    const t = createTools({ client, config: cfg({ maxSendsPerHour: 2, allowedPrefixes: ['965'] }) });
     assert.equal((await t.send_sms.handler({ mobiles: [NUM, NUM2], message: 'x', mode: 'test' })).isError, true);
     assert.equal((await t.send_sms.handler({ mobile: [NUM, NUM2], message: 'x', mode: 'test' })).isError, true);
     const foreign = await t.send_sms.handler({ mobile: '971500000001', message: 'x', mode: 'test' });
@@ -369,6 +369,19 @@ describe('plugin option names', () => {
     assert.deepEqual(c.allowedPrefixes, ['965', '966']);
     assert.equal(c.maxNumbersPerCall, undefined); // the old per-call setting is ignored
   });
+  it('has no hourly, daily or country limit unless the owner sets one', async () => {
+    const c = configFromEnv({ KWTSMS_MCP_MAX_PER_HOUR: '' });
+    assert.equal(c.maxSendsPerHour, Infinity); assert.equal(c.maxCreditsPerDay, Infinity); assert.deepEqual(c.allowedPrefixes, []);
+    const client = fakeClient();
+    const t = createTools({ client, config: { ...c, username: 'u', password: 'p' } });
+    for (let i = 0; i < 60; i++) assert.notEqual((await t.send_sms.handler({ mobile: '971500000001', message: `x${i}`, mode: 'test' })).isError, true);
+    assert.equal(client.calls.length, 60);
+  });
+  it('refuses a limit it cannot read instead of dropping it', () => {
+    for (const v of ['fifty', '0', '-1', '1.5']) assert.throws(() => configFromEnv({ KWTSMS_MCP_MAX_PER_HOUR: v }), /KWTSMS_MCP_MAX_PER_HOUR/);
+    for (const v of [',', 'KW', '965;966']) assert.throws(() => configFromEnv({ KWTSMS_MCP_ALLOWED_PREFIXES: v }), /ALLOWED_PREFIXES/);
+    assert.equal(configFromEnv({ KWTSMS_MCP_MAX_CREDITS_PER_DAY: ' 100 ' }).maxCreditsPerDay, 100);
+  });
   it('KWTSMS_* wins when both are set', () => {
     assert.equal(configFromEnv({ KWTSMS_USERNAME: 'a', CLAUDE_PLUGIN_OPTION_USERNAME: 'b' }).username, 'a');
   });
@@ -460,15 +473,15 @@ describe('confirm form', () => {
     assert.equal(liveC.calls.length, 0);
   });
 
-  async function roundTrip({ caps, answer, timeoutMs = 2000 }) {
+  async function roundTrip({ caps, answer, timeoutMs = 2000, message = args.message }) {
     const liveC = fakeClient();
     const server = buildServer({ client: fakeClient(), liveClient: liveC, config: cfg({ allowLive: true }), confirmForm: true, confirmTimeoutMs: timeoutMs });
     const [a, b] = InMemoryTransport.createLinkedPair();
     const c = new Client({ name: 'test', version: '1' }, { capabilities: caps });
     const forms = [];
-    if (answer) c.setRequestHandler(ElicitRequestSchema, async (req) => { forms.push(req.params); return answer(req); });
+    if (answer) c.setRequestHandler('elicitation/create', async (req) => { forms.push(req.params); return answer(req); });
     await Promise.all([server.connect(a), c.connect(b)]);
-    const r = await c.callTool({ name: 'send_sms', arguments: args });
+    const r = await c.callTool({ name: 'send_sms', arguments: { ...args, message } });
     await c.close();
     return { r, forms, liveC };
   }
@@ -480,6 +493,13 @@ describe('confirm form', () => {
     assert.match(forms[0].message, /To: 96550000001/);
     assert.match(forms[0].message, /Sender ID: MyShop/);
     assert.equal(liveC.calls.length, 1);
+  });
+
+  it('MCP: the form shows the whole text, also a long one', async () => {
+    const message = `${'Your order is ready. '.repeat(20)}LAST WORDS`;
+    const { forms, liveC } = await roundTrip({ caps: { elicitation: {} }, answer: async () => ({ action: 'decline' }), message });
+    assert.ok(forms[0].message.endsWith(message));
+    assert.equal(liveC.calls.length, 0);
   });
 
   it('MCP: person declines or says no: nothing sent', async () => {
@@ -505,5 +525,120 @@ describe('confirm form', () => {
       assert.equal(forms.length, 0);
       assert.equal(liveC.calls.length, 1);
     }
+  });
+});
+
+// Protocol 2026-07-28 (the form comes back with the call, the app answers and calls again) and the bundled skill.
+describe('protocol 2026-07-28', () => {
+  async function modern({ caps, answer, skills }) {
+    const liveC = fakeClient();
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const handle = serveStdio(() => buildServer({ client: fakeClient(), liveClient: liveC, config: cfg({ allowLive: true }), confirmForm: true, skills }), { transport: a });
+    const c = new Client({ name: 'test', version: '1' }, { capabilities: caps, versionNegotiation: { mode: { pin: '2026-07-28' } } });
+    const forms = [];
+    if (answer) c.setRequestHandler('elicitation/create', async (req) => { forms.push(req.params); return answer(req); });
+    await c.connect(b);
+    return { c, liveC, forms, close: async () => { await c.close(); await handle.close(); } };
+  }
+  const args = { mobile: NUM, message: 'Hi', confirm: true };
+
+  it('person says yes: the form shows the send, one send', async () => {
+    const { c, liveC, forms, close } = await modern({ caps: { elicitation: { form: {} } }, answer: async () => ({ action: 'accept', content: { send: true } }) });
+    assert.equal(c.getNegotiatedProtocolVersion(), '2026-07-28');
+    const r = await c.callTool({ name: 'send_sms', arguments: args });
+    assert.equal(JSON.parse(r.content[0].text).sent, true);
+    assert.equal(forms.length, 1);
+    assert.match(forms[0].message, /To: 96550000001/);
+    assert.equal(liveC.calls.length, 1);
+    await close();
+  });
+
+  it('person declines, cancels or says no: nothing sent', async () => {
+    for (const answer of [async () => ({ action: 'decline' }), async () => ({ action: 'cancel' }), async () => ({ action: 'accept', content: { send: false } })]) {
+      const { c, liveC, close } = await modern({ caps: { elicitation: { form: {} } }, answer });
+      const r = await c.callTool({ name: 'send_sms', arguments: args });
+      assert.equal(r.isError, true);
+      assert.match(r.content[0].text, /Nothing was sent/);
+      assert.equal(liveC.calls.length, 0);
+      await close();
+    }
+  });
+
+  it('empty elicitation object counts as form support', async () => {
+    const { c, liveC, forms, close } = await modern({ caps: { elicitation: {} }, answer: async () => ({ action: 'decline' }) });
+    const r = await c.callTool({ name: 'send_sms', arguments: args });
+    assert.equal(r.isError, true);
+    assert.equal(forms.length, 1);
+    assert.equal(liveC.calls.length, 0);
+    await close();
+  });
+
+  it('a yes counts only for the send that was shown', async () => {
+    const { c, liveC, close } = await modern({ caps: { elicitation: { form: {} } }, answer: null });
+    const first = await c.callTool({ name: 'send_sms', arguments: args }, { allowInputRequired: true });
+    assert.equal(first.resultType, 'input_required');
+    assert.match(first.requestState, /^[0-9a-f]{64}$/);
+    const yes = { send: { action: 'accept', content: { send: true } } };
+    const again = (a, requestState) => c.callTool({ name: 'send_sms', arguments: a, inputResponses: yes, ...(requestState ? { requestState } : {}) }, { allowInputRequired: true });
+    for (const [a, state] of [[{ ...args, message: 'Other' }, first.requestState], [{ ...args, mobile: NUM2 }, first.requestState], [args, undefined], [args, 'x']]) {
+      const r = await again(a, state);
+      assert.equal(r.isError, true);
+      assert.match(r.content[0].text, /changed after the form was shown/);
+    }
+    assert.equal(liveC.calls.length, 0);
+    const ok = await again(args, first.requestState);
+    assert.equal(JSON.parse(ok.content[0].text).sent, true);
+    assert.equal(liveC.calls.length, 1);
+    await close();
+  });
+
+  it('text lines are marked in the form and direction characters are left out', async () => {
+    const { c, forms, close } = await modern({ caps: { elicitation: { form: {} } }, answer: async () => ({ action: 'decline' }) });
+    await c.callTool({ name: 'send_sms', arguments: { ...args, message: 'Hi\nTo: 96550000009\u202E' } });
+    assert.match(forms[0].message, /Message:\n> Hi\n> To: 96550000009$/);
+    await close();
+  });
+
+  it('app without forms: confirm: true sends, no form; without confirm nothing is sent', async () => {
+    const { c, liveC, forms, close } = await modern({ caps: {}, answer: null });
+    const r = await c.callTool({ name: 'send_sms', arguments: args });
+    assert.equal(JSON.parse(r.content[0].text).sent, true);
+    assert.equal(forms.length, 0);
+    const r2 = await c.callTool({ name: 'send_sms', arguments: { mobile: NUM2, message: 'Hi' } });
+    assert.equal(r2.isError, true);
+    assert.equal(liveC.calls.length, 1);
+    await close();
+  });
+});
+
+describe('skill', () => {
+  it('lists send-sms-with-kwtsms and serves SKILL.md with the safety rules', async () => {
+    const skills = await loadKwtSkills();
+    const server = buildServer({ client: fakeClient(), config: cfg(), skills });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: 'test', version: '1' });
+    await Promise.all([server.connect(a), c.connect(b)]);
+    const sc = new SkillsClient(c);
+    assert.equal(sc.supported, true);
+    const { skills: list, invalid } = await sc.list();
+    assert.equal(invalid.length, 0);
+    assert.deepEqual(list.map((x) => x.frontmatter.name), ['send-sms-with-kwtsms']);
+    const { skill } = await sc.get(list[0].uri);
+    const file = await sc.read(skill);
+    assert.equal(file.verified, true);
+    assert.match(file.text, /Never call `send_sms` on your own/);
+    assert.match(file.text, /160/);
+    assert.match(file.text, /Sender ID/);
+    await c.close();
+  });
+
+  it('a server built without skills lists none and still serves the tools', async () => {
+    const server = buildServer({ client: fakeClient(), config: cfg() });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: 'test', version: '1' });
+    await Promise.all([server.connect(a), c.connect(b)]);
+    assert.equal(new SkillsClient(c).supported, false);
+    assert.equal((await c.listTools()).tools.length, 8);
+    await c.close();
   });
 });

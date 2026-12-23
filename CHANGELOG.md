@@ -1,10 +1,18 @@
 # Changelog
 
-## [Unreleased]
+## [0.5.0]
 
 ### Added
+- A skill, `send-sms-with-kwtsms`, for apps that load MCP skills: how to preview, test and send an SMS with these
+  tools, the phone number format, Arabic and Unicode message length, Sender ID, and never sending live without your OK.
+- The server also speaks the newest MCP protocol revision (2026-07-28) and still answers older revisions.
 - In apps that show forms (MCP elicitation), you approve each live send yourself: the form shows the number,
   Sender ID, parts and credits. Decline or no answer in 2 minutes means nothing is sent.
+
+### Changed
+- Needs Node.js 20 or newer (Node.js 18 is no longer supported).
+- No default hourly, daily or country limit: numbers in every country your account covers work. To keep the old limits,
+  set `KWTSMS_MCP_MAX_PER_HOUR=50`, `KWTSMS_MCP_MAX_CREDITS_PER_DAY=100` and `KWTSMS_MCP_ALLOWED_PREFIXES=965`.
 
 ## [0.4.0] - 2026-12-14
 
